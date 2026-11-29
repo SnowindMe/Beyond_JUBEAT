@@ -1,0 +1,205 @@
+---
+// 找回密码页。三档里的第三档，两步式：
+//   第一步 收邮箱 → POST /api/auth/send-code（purpose=reset）发 6 位码
+//   第二步 填码 + 新密码 → POST /api/auth/reset
+//
+// 两步都走服务端表单提交，不用 JS 也能走完；JS 只负责三件锦上添花的事：
+// 显隐密码、重发倒计时、以及「重发」用 fetch 提交而不是整页刷新
+// （刷新会把刚填的码和密码清掉，而重发之后旧码正好作废，用户得从头填一遍）。
+//
+// 第一步故意不查邮箱是否存在，未注册的也发信、也回已受理——
+// 不然这一页就是一个免费的账号枚举器。反过来说，第二步验码通过才发现没这个号时，
+// 文案要直说是「还没有账号」，不能含糊成「验证码错了」。
+import { env } from 'cloudflare:workers';
+import Layout from '../layouts/Base.astro';
+import '../styles/auth.css';
+import Shell from '../components/auth/Shell.astro';
+import Icon from '../components/auth/Icon.astro';
+import Turnstile from '../components/Turnstile.astro';
+import { pageTitle } from '../lib/title';
+import { authError } from '../lib/auth-messages';
+import { cooldownLeft } from '../lib/send-limits';
+
+export const prerender = false;
+
+if (Astro.locals.user) return Astro.redirect('/account/');
+
+const err = authError(Astro.url.searchParams.get('e'));
+const emailVal = Astro.url.searchParams.get('email') ?? '';
+// 接口受理后带 ?sent=1 回来，或带了邮箱又验码失败，都停在第二步。
+// 没有邮箱就一定要回第一步——第二步没有邮箱等于没法提交。
+const sent = Astro.url.searchParams.get('sent') === '1' && !!emailVal;
+
+// 倒计时秒数按库里的冷却现算：刷新页面不会白送一次重发机会。
+// 查库失败就当没有冷却（宁可能点出来被接口挡一次，也不要按钮永远点不动）。
+let wait = 0;
+if (sent) {
+  const db = (env as { beyond_jubeat?: D1Database }).beyond_jubeat;
+  if (db) wait = await cooldownLeft(db, emailVal).catch(() => 0);
+}
+---
+
+<Layout
+  title={pageTitle(sent ? '设置新密码' : '找回密码')}
+  canonicalPath="/reset/"
+  description="重置 Beyond ↑ JUBEAT 账号的密码。"
+  noindex
+>
+  <section class="band is-auth">
+    <Shell
+      tab="reset"
+      heading={sent ? '设置新密码' : '找回密码'}
+      sub={sent
+        ? '把信里的 6 位数字和新密码填完就改好了。'
+        : '填注册时的邮箱，我们会发一条 6 位验证码过去。'}
+      turn={false}
+    >
+      {!sent && (
+        <>
+          {err && (
+            <p class="au-alert" role="alert">
+              <Icon name="alert" />
+              {err}
+            </p>
+          )}
+
+          <form class="au-form" method="post" action="/api/auth/send-code" novalidate>
+            <input type="hidden" name="purpose" value="reset" />
+
+            <div class="au-f">
+              <label for="rs-email">注册邮箱</label>
+              <div class="au-in">
+                <Icon name="mail" />
+                <input
+                  id="rs-email"
+                  name="email"
+                  type="email"
+                  autocomplete="username"
+                  placeholder="you@example.com"
+                  value={emailVal}
+                  required
+                  maxlength="254"
+                />
+              </div>
+              <p class="au-hint">填注册时用的那个邮箱，大小写不敏感。</p>
+            </div>
+
+            <Turnstile />
+
+            <button class="au-submit" type="submit">发送验证码</button>
+
+            <p class="au-alt">
+              想起来了？<a class="au-link" href="/login/">回去登录</a>
+            </p>
+          </form>
+        </>
+      )}
+
+      {sent && (
+        <>
+          <div class="au-sent is-tight">
+            <span class="au-sent-i"><Icon name="check" size={22} /></span>
+            <p>
+              验证码已发到 <strong>{emailVal}</strong>。
+              <a class="au-link" href="/reset/">换个邮箱</a>
+            </p>
+          </div>
+
+          {wait > 0 && (
+            <p class="au-alert is-note" role="status">
+              <Icon name="alert" />
+              刚发出过一封，<span data-cd>{wait}</span> 秒后可以再发。10 分钟内有效。
+            </p>
+          )}
+
+          {err && (
+            <p class="au-alert" role="alert">
+              <Icon name="alert" />
+              {err}
+            </p>
+          )}
+
+          <form class="au-form" method="post" action="/api/auth/reset" novalidate data-resend="/api/auth/send-code">
+            <input type="hidden" name="purpose" value="reset" />
+            <input type="hidden" name="email" value={emailVal} />
+
+            <div class="au-f">
+              <label for="rs-code">验证码</label>
+              <div class="au-in">
+                <Icon name="key" />
+                <input
+                  id="rs-code"
+                  class="au-code"
+                  name="code"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  placeholder="6 位数字"
+                  maxlength="6"
+                  required
+                />
+                <button
+                  class="au-resend"
+                  type="button"
+                  data-resend-btn
+                  data-wait={wait}
+                  disabled
+                >
+                  重发
+                </button>
+              </div>
+              <p class="au-hint">信里那 6 位数字，10 分钟内有效，只认最新一封。</p>
+            </div>
+
+            <div class="au-f">
+              <label for="rs-pass">新密码</label>
+              <div class="au-in">
+                <Icon name="lock" />
+                <input
+                  id="rs-pass"
+                  name="password"
+                  type="password"
+                  autocomplete="new-password"
+                  placeholder="至少 8 位"
+                  minlength="8"
+                  maxlength="128"
+                  required
+                />
+                <button class="au-eye" type="button" data-eye="rs-pass" hidden aria-label="显示密码">
+                  <Icon name="eye" />
+                </button>
+              </div>
+              <p class="au-hint">至少 8 位，不会以明文保存。</p>
+            </div>
+
+            <div class="au-f">
+              <label for="rs-pass2">再输一次新密码</label>
+              <div class="au-in">
+                <Icon name="key" />
+                <input
+                  id="rs-pass2"
+                  name="password2"
+                  type="password"
+                  autocomplete="new-password"
+                  placeholder="再打一遍"
+                  minlength="8"
+                  maxlength="128"
+                  required
+                />
+              </div>
+            </div>
+
+            <Turnstile />
+
+            <button class="au-submit" type="submit">改好密码</button>
+
+            <p class="au-alt">
+              改完要重新登录一次，其它设备上的登录也会一起失效。
+            </p>
+          </form>
+        </>
+      )}
+    </Shell>
+  </section>
+</Layout>

@@ -1,36 +1,243 @@
-/* 用户系统（/login/ /register/ /apply/ /admin/）专用样式。
-   单独成文件，避免和 theme.css 混在一起。
-   设计口径沿用全站：不做大圆角玻璃板堆叠，表单是「一列字段 + 细标签」，
-   标签用等宽数据字体做小号大字距，和站内其它标签同一套语言。 */
+/* 认证页（/login/ /register/ /reset/）专用样式，取代原先的「一列表单」版本。
+   【2026-11-27 重做】主人给的形态：桌面左右两栏、移动上下；
+   左栏是最初的 OAuth 授权登录键，右栏顶上一个三档切换卡、下面是对应流程。
 
-.au-form {
-  max-width: 460px;
+   结构口径：左栏照 jubeat 街机的 4×4 键板做——两个 OAuth 键**嵌在板上**、
+   各自顶着板面里的一个格位，而不是两块浮在旁边的圆角按钮。
+   这样它先像「机台面板」再像「登录方式」，与全站的曲绘墙语言同源。
+   右栏沿用站内 .panel 的深色玻璃，但把表单控件换成图标内嵌的输入框。
+
+   布局只有一条断点（721px，与全站其余 720 断点一致）：
+   ≥721 两栏并列、左栏定宽 288、右栏自适应；≤720 上下堆叠、左键板收成一排两格。
+   两栏都用 minmax(0,…) 兜住，长文案不会把栅格撑破（纪念 769–809 那次右溢）。 */
+
+:root {
+  /* 键板边长：左侧栏定宽，键板跟着缩一档，留出与右栏的气口 */
+  --au-keypad: 288px;
+  /* 键帽的侧壁厚度：靠 box-shadow 的硬投影做出来，不改元素盒模型 */
+  --au-bevel: 5px;
+}
+
+/* ---------- 两栏骨架 ---------- */
+.au-shell {
+  display: grid;
+  grid-template-columns: minmax(0, var(--au-keypad)) minmax(0, 1fr);
+  gap: clamp(24px, 3.4vw, 44px);
+  align-items: start;
+  padding-top: clamp(30px, 4vw, 48px);
+}
+
+/* ---------- 左栏：OAuth 键板 ---------- */
+/* 左栏容器只负责竖排「键板 + 或用邮箱」，不参与栅格拉伸 */
+.au-left {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  align-items: stretch;
+  min-width: 0;
+}
+.au-oauth {
+  /* 16 格底板：只有 2 格被键占用，其余空着做纹理 */
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  grid-auto-rows: 1fr;
+  gap: 9px;
+  padding: 9px;
+  background:
+    linear-gradient(color-mix(in srgb, var(--ink) 5%, transparent), transparent 62%),
+    color-mix(in srgb, var(--base) 62%, transparent);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 7%, transparent);
+  position: relative;
+  isolation: isolate;
+}
+/* 空出来的 14 个格位：用背景的重叠渐变画网格凹槽，不占 DOM */
+.au-oauth::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  z-index: -1;
+  border-radius: var(--r-xs);
+  background-image:
+    linear-gradient(to right, color-mix(in srgb, var(--ink) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(to bottom, color-mix(in srgb, var(--ink) 7%, transparent) 1px, transparent 1px);
+  background-size: calc(50% + 4.5px) calc(25% + 6.75px);
+  opacity: 0.85;
 }
 
-/* 登录 / 注册：表单在 1168 宽的主栏里靠左会剩约 470px 空白（审计 P3）。
-   收成 520 的居中窄栏，页头一起进这条栏——标题与表单对齐成一列，
-   而不是「标题贴左、表单再往左缩一截」。只在桌面生效，窄屏本来就满宽。 */
-@media (min-width: 721px) {
-  .band.is-auth .band-h,
-  .band.is-auth .panel {
-    margin-left: auto;
-    margin-right: auto;
-  }
-  /* 页头与表单都收敛到 460 这一列，两者左缘对齐 */
-  .band.is-auth .band-h {
-    max-width: 460px;
-  }
-  /* 面板比表单宽出左右内边距（.panel 的 padding 是 clamp(16px,2vw,24px)，随视口变），
-     这样表单正好铺满面板内容区——写死 520 会在右侧留下一条 12px 的缝。 */
-  .band.is-auth .panel {
-    max-width: calc(460px + 2 * clamp(16px, 2vw, 24px));
-  }
+/* 一个 OAuth 键 = 一个格位里的键帽 */
+.au-oab {
+  /* 每格两行高，让键帽接近正方而不是扁条 */
+  grid-row: span 2;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 92px;
+  padding: 10px 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  border: 1px solid var(--edge2);
+  border-radius: var(--r-xs);
+  /* 侧壁：向下的一条硬投影就是键帽的立体感本身 */
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #fff 10%, transparent),
+    0 var(--au-bevel) 0 color-mix(in srgb, #000 42%, transparent);
+  transform: translateY(calc(var(--au-bevel) * -1));
+  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.16s, background 0.16s;
+  cursor: pointer;
+  overflow: hidden;
+}
+/* 键帽被按下去：侧壁吃掉，整体下沉 */
+.au-oab:hover {
+  border-color: color-mix(in srgb, var(--acc) 60%, var(--edge2));
+  background: color-mix(in srgb, var(--acc) 12%, transparent);
+  color: var(--acc-ink);
+}
+.au-oab:active {
+  transform: translateY(0);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 8%, transparent), 0 1px 0 color-mix(in srgb, #000 42%, transparent);
+}
+.au-oab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.au-oab span {
+  font-family: var(--font-data);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0.14em;
+  color: var(--ink3);
+  text-transform: uppercase;
+}
+/* 未接通的键：虚线框 + 角上一个「待接」小签，仍可点（点了落回同一流程） */
+.au-oab.is-off {
+  border-style: dashed;
+  color: var(--ink2);
+}
+.au-oab.is-off::after {
+  content: "待接";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  font-family: var(--font-data);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: var(--ink3);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-hair);
+  padding: 1px 3px;
 }
 
-/* 单字段：标签在上、输入在下，错误信息紧贴输入框 */
+/* 键板下方那行说明：「或用邮箱」旁边配一根横线收口 */
+.au-or {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 18px 0 0;
+  font-family: var(--font-data);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--ink3);
+  text-transform: uppercase;
+}
+.au-or::before,
+.au-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--edge);
+}
+
+/* ---------- 右栏：切换卡 + 流程 ---------- */
+.au-main {
+  min-width: 0;
+  max-width: 448px;
+}
+/* 三档切换：一个凹槽里三枚按键，选中那枚实心抬起 */
+.au-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 18px;
+  background: color-mix(in srgb, var(--base) 68%, transparent);
+  border: 1px solid var(--edge);
+  border-radius: var(--r-md);
+}
+.au-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink3);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--r-xs);
+  /* 44px 触控下限 */
+  min-height: 44px;
+  padding: 0 8px;
+  cursor: pointer;
+  transition: color 0.16s, background 0.16s, border-color 0.16s;
+}
+.au-tab:hover {
+  color: var(--ink);
+}
+.au-tab[aria-selected="true"] {
+  color: var(--on-acc);
+  background: var(--acc);
+  border-color: var(--acc);
+}
+.au-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* 面板内流程：切档时只显示当前那一段 */
+.au-pane {
+  background: var(--glass);
+  border: 1px solid var(--edge);
+  border-radius: var(--r);
+  backdrop-filter: blur(12px);
+  padding: clamp(18px, 2.2vw, 26px);
+}
+.au-pane[hidden] {
+  display: none;
+}
+/* 面板标题：一句主标 + 一句补充，主标不再重复切换卡上已有的词 */
+.au-pane > h1 {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink);
+  margin: 0 0 5px;
+}
+.au-pane > .au-sub {
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink3);
+  margin: 0 0 20px;
+}
+
+/* ---------- 字段 ---------- */
+.au-form {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
 .au-f {
   display: flex;
   flex-direction: column;
@@ -43,53 +250,191 @@
   color: var(--ink3);
   text-transform: uppercase;
 }
-.au-f input[type="email"],
-.au-f input[type="text"],
-.au-f input[type="password"],
-.au-f textarea {
-  font: inherit;
-  font-size: 16px;
-  color: var(--ink);
+/* 输入框外壳：图标 + 输入 + 右侧动作，三者一个盒子，聚焦时整盒亮 */
+.au-in {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
   background: color-mix(in srgb, var(--ink) 6%, transparent);
   border: 1px solid var(--edge2);
   border-radius: var(--r-md);
-  padding: 11px 13px;
-  width: 100%;
   transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
-  /* 【2026-11-04 从 15px 提到 16px】iOS 上字号 <16px 聚焦会被自动放大整个页面，
-     填完还得手动缩回去。原先以"与站内正文一致"为由留 15px，但正文是读的、
-     输入框是点的，理由在这里站不住。作用域只有 .au-f 这一组，不波及其它正文。 */
+}
+.au-in > .au-ico {
+  color: var(--ink3);
+  flex: none;
+  transition: color 0.18s;
+}
+.au-in input {
+  font: inherit;
+  /* 16px：iOS 上更小会在聚焦时自动放大整页 */
+  font-size: 16px;
+  color: var(--ink);
+  background: none;
+  border: 0;
+  /* 高度交给外壳，输入只负责内容与命中区 */
+  padding: 12px 0;
+  min-height: 46px;
+  width: 100%;
+  min-width: 0;
   appearance: none;
 }
-.au-f input:focus,
-.au-f textarea:focus {
+.au-in input:focus {
   outline: none;
+}
+.au-in input::placeholder {
+  color: color-mix(in srgb, var(--ink3) 78%, transparent);
+}
+/* 聚焦环画在外壳上，内层输入不各画一圈 */
+.au-in:focus-within {
   border-color: var(--acc);
   background: color-mix(in srgb, var(--acc) 8%, transparent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 22%, transparent);
 }
-.au-f textarea {
-  min-height: 110px;
-  resize: vertical;
-  line-height: 1.6;
+.au-in:focus-within > .au-ico {
+  color: var(--acc-ink);
 }
-/* 校验失败态：边框转红并把说明放在输入下方，不改布局高度（reserved space） */
-.au-f.is-bad input,
-.au-f.is-bad textarea {
-  border-color: var(--danger-soft);
+/* 密文显隐按钮：44px 触控，图标随状态换 */
+.au-eye {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  color: var(--ink3);
+  background: none;
+  border: 0;
+  border-radius: var(--r-xs);
+  cursor: pointer;
 }
-.au-f .au-hint {
+.au-eye:hover {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+.au-eye:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* 6 位验证码：等宽数字，字符之间留气口，避免 0/O、1/l 读混 */
+.au-code {
+  font-family: var(--font-data) !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.34em;
+  text-indent: 0.1em;
+}
+.au-code::placeholder {
+  letter-spacing: 0.06em;
+  text-indent: 0;
+}
+
+/* 「重发」与密文显隐同档高度，但宽度按文字自适应 */
+.au-resend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--acc-ink);
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--acc) 12%, transparent);
+  border: 0;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+  transition: color 0.18s, background 0.18s;
+}
+.au-resend:hover:not(:disabled) {
+  color: var(--acc-on);
+  background: var(--acc);
+}
+.au-resend:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+/* 冷却中：降到灰字，仍占位不跳动 */
+.au-resend:disabled {
+  color: var(--ink3);
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+  cursor: default;
+}
+
+/* 字段下方的提示；校验失败时换成红字并前置一个警示图标 */
+.au-hint {
+  display: flex;
+  gap: 5px;
+  align-items: flex-start;
   font-size: 11.5px;
-  line-height: 1.5;
+  line-height: 1.55;
   color: var(--ink3);
   margin: 0;
 }
+.au-hint .ico {
+  margin-top: 1px;
+  flex: none;
+}
+/* 失败态由外壳的 is-bad 驱动，边框与提示一起转红 */
+.au-f.is-bad .au-in {
+  border-color: var(--danger-soft);
+}
+.au-f.is-bad .au-in > .au-ico,
 .au-f.is-bad .au-hint {
   color: var(--danger-text);
 }
 
-/* 提交按钮：主操作实心强调色，与站内 .sc-srv-b 的控件语言一致 */
+/* 「记住我」与右侧找回入口同一行 */
+.au-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.au-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--ink2);
+  cursor: pointer;
+  /* 触控高 44 */
+  min-height: 44px;
+}
+.au-check input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--acc);
+  cursor: pointer;
+  flex: none;
+}
+
+/* 表单里的次要入口（忘记密码 / 去注册） */
+.au-link {
+  font-size: 12.5px;
+  color: var(--acc-ink);
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--acc) 36%, transparent);
+  padding-bottom: 1px;
+}
+.au-link:hover {
+  border-bottom-color: var(--acc);
+}
+.au-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: var(--r-hair);
+}
+
+/* 提交键：主操作实心，整行宽（右栏是纵向流程，键横在末行最顺） */
 .au-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   font: inherit;
   font-size: 14px;
   font-weight: 700;
@@ -98,10 +443,10 @@
   background: var(--acc);
   border: 1px solid var(--acc);
   border-radius: var(--pill);
+  min-height: 48px;
   padding: 12px 26px;
   cursor: pointer;
-  align-self: flex-start;
-  transition: transform 0.16s ease, filter 0.16s ease, opacity 0.16s;
+  transition: filter 0.16s, transform 0.12s, opacity 0.16s;
 }
 .au-submit:hover {
   filter: brightness(1.08);
@@ -114,14 +459,14 @@
   cursor: progress;
 }
 .au-submit:focus-visible {
-  outline: 2px solid var(--ink);
+  outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
 
-/* 整表单错误条：放在表单顶部，出错时才有 */
+/* 整表单提示条：出错才出现；is-ok 换绿 */
 .au-alert {
   display: flex;
-  gap: 9px;
+  gap: 8px;
   align-items: flex-start;
   font-size: 12.5px;
   line-height: 1.6;
@@ -130,7 +475,11 @@
   border: 1px solid color-mix(in srgb, var(--danger-soft) 38%, transparent);
   border-radius: var(--r-md);
   padding: 10px 13px;
-  margin: 0;
+  margin: 0 0 15px;
+}
+.au-alert .ico {
+  flex: none;
+  margin-top: 1px;
 }
 .au-alert.is-ok {
   color: var(--ok-text);
@@ -138,44 +487,93 @@
   border-color: color-mix(in srgb, var(--ok-soft) 38%, transparent);
 }
 
-/* 表单下方的次要链接行（已有账号→去登录 等） */
+/* 中性提示（不是错误）：左侧一条强调色，字色留中性 */
+.au-alert.is-note {
+  color: var(--ink2);
+  background: color-mix(in srgb, var(--acc) 8%, transparent);
+  border-color: color-mix(in srgb, var(--acc) 26%, transparent);
+}
+.au-alert.is-note .ico {
+  color: var(--acc-ink);
+}
+
+/* 分隔线之上放 Turnstile，底下再放次要链接 */
+.au-turn {
+  min-height: 65px;
+}
+
+/* api.js 拉不下来时（本机代理会把 challenges.cloudflare.com 解到 fake-ip）
+   若不留提示，用户只看到一块 65px 空白，提交被拦还不知原因。 */
+.au-turn.is-dead {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--edge2);
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  color: var(--ink3);
+}
 .au-alt {
   font-size: 12px;
   color: var(--ink3);
-  margin: 0;
+  margin: 16px 0 0;
   line-height: 1.8;
-}
-.au-alt a {
-  color: var(--acc);
-  text-decoration: none;
-  border-bottom: 1px solid color-mix(in srgb, var(--acc) 40%, transparent);
-}
-.au-alt a:hover {
-  border-bottom-color: var(--acc);
+  text-align: center;
 }
 
-/* 角色说明小表：注册页说明四种身份 */
+/* 找回密码的「已发信」结果块：只留图标 + 两行说明 */
+.au-sent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  padding: 14px 0 4px;
+}
+.au-sent > .au-sent-i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: var(--pill);
+  color: var(--ok-text);
+  background: color-mix(in srgb, var(--ok-soft) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ok-soft) 40%, transparent);
+}
+.au-sent p {
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--ink2);
+  margin: 0;
+}
+.au-sent strong {
+  color: var(--ink);
+}
+
+/* 注册页底部的身份说明，仍在右栏内 */
 .au-roles {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  margin: 0;
+  margin: 20px 0 0;
   border: 1px solid var(--edge);
   border-radius: var(--r-md);
   overflow: hidden;
 }
 .au-roles > div {
   display: grid;
-  grid-template-columns: 88px minmax(0, 1fr);
-  gap: 14px;
-  padding: 10px 14px;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 12px;
+  padding: 9px 13px;
   background: color-mix(in srgb, var(--ink) 3%, transparent);
 }
 .au-roles dt {
   font-family: var(--font-data);
   font-size: 11px;
   letter-spacing: 0.14em;
-  color: var(--acc);
+  color: var(--acc-ink);
 }
 .au-roles dd {
   margin: 0;
@@ -184,7 +582,52 @@
   color: var(--ink2);
 }
 
-/* 当前身份徽章（顶栏/账户页用） */
+/* ---------- 窄屏：上下堆叠 ---------- */
+@media (max-width: 720px) {
+  .au-shell {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    padding-top: 20px;
+  }
+  /* 键板收成一排两格：手机上先看到两个键，再往下才是表单 */
+  .au-oauth {
+    grid-template-columns: 1fr 1fr;
+    grid-auto-rows: auto;
+  }
+  .au-oauth::before {
+    display: none;
+  }
+  .au-oab {
+    grid-row: auto;
+    min-height: 84px;
+  }
+  .au-main {
+    max-width: none;
+  }
+}
+
+/* 尊重系统「减少动态效果」：键帽与按钮不再位移 */
+@media (prefers-reduced-motion: reduce) {
+  .au-oab,
+  .au-submit,
+  .au-tab {
+    transition: none;
+  }
+  .au-oab,
+  .au-submit {
+    transform: none;
+  }
+}
+
+/* 表单页脚那段与账号无关的说明（角色表）在极窄屏下缩字号，避免两栏挤爆 */
+@media (max-width: 380px) {
+  .au-roles > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
+}
+
+/* 账户页等旧页面仍在用的一组类，随本次重做一起保留，避免别处白屏 */
 .au-badge {
   display: inline-flex;
   align-items: center;
@@ -198,344 +641,4 @@
   border: 1px solid var(--edge2);
   color: var(--ink2);
   text-transform: uppercase;
-  white-space: nowrap;
-}
-.au-badge.is-owner {
-  color: var(--acc);
-  border-color: color-mix(in srgb, var(--acc) 46%, transparent);
-  background: color-mix(in srgb, var(--acc) 12%, transparent);
-}
-.au-badge.is-maintainer {
-  color: var(--acc2);
-  border-color: color-mix(in srgb, var(--acc2) 46%, transparent);
-  background: color-mix(in srgb, var(--acc2) 12%, transparent);
-}
-
-/* 账户信息行（/account/ 用） */
-.au-kv {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin: 0;
-  border: 1px solid var(--edge);
-  border-radius: var(--r-md);
-  overflow: hidden;
-}
-.au-kv > div {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  gap: 14px;
-  padding: 11px 14px;
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
-}
-.au-kv dt {
-  font-family: var(--font-data);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--ink3);
-  text-transform: uppercase;
-}
-.au-kv dd {
-  margin: 0;
-  font-size: 13.5px;
-  color: var(--ink);
-  word-break: break-word;
-}
-
-/* ---- Turnstile 容器 ---- */
-.au-turn {
-  min-height: 65px; /* 占住高度，避免脚本加载完把按钮往下顶 */
-  display: flex;
-  align-items: center;
-}
-
-/* ---- 申请列表（/admin/ 审批页） ---- */
-.au-req {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.au-req-i {
-  border: 1px solid var(--edge);
-  border-radius: var(--r-md);
-  padding: 14px 16px;
-  background: color-mix(in srgb, var(--ink) 3%, transparent);
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-}
-.au-req-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.au-req-who {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: var(--ink);
-}
-.au-req-who span {
-  font-family: var(--font-data);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  color: var(--ink3);
-  margin-left: 8px;
-}
-.au-req-why {
-  font-size: 12.5px;
-  line-height: 1.65;
-  color: var(--ink2);
-  margin: 0;
-  white-space: pre-wrap;
-}
-.au-req-act {
-  display: flex;
-  gap: 9px;
-  flex-wrap: wrap;
-}
-.au-btn {
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  padding: 8px 16px;
-  border-radius: var(--pill);
-  border: 1px solid var(--edge2);
-  background: transparent;
-  color: var(--ink2);
-  cursor: pointer;
-  transition: color 0.16s, border-color 0.16s, background 0.16s;
-}
-.au-btn:hover {
-  color: var(--ink);
-  border-color: var(--ink3);
-}
-.au-btn.is-primary {
-  color: var(--on-acc);
-  background: var(--acc);
-  border-color: var(--acc);
-}
-.au-btn.is-primary:hover {
-  filter: brightness(1.08);
-  color: var(--on-acc);
-}
-.au-btn.is-danger:hover {
-  color: var(--danger-text);
-  border-color: var(--danger-soft);
-}
-.au-btn:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 2px;
-}
-
-@media (max-width: 620px) {
-  .au-roles > div,
-  .au-kv > div {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
-}
-
-/* ---------- 曲目编辑面板（/admin/songs/） ----------
-   列表卡直接复用 /songs/ 的 .sc-card / .sc-grid / .sc-lv，这里只补
-   「筛选条 / 编辑链接 / 分页 / 表单栅格」这几处套着的壳。
-   只加 admin 前缀的类，不改 .sc-* 原样式——/songs/ 那边还在用。 */
-
-/* 筛选条：搜索框占一整行，世代/服务器/按钮并排一行；窄屏全部堆成一列 */
-.ae-filter {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.ae-f {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ae-f > span {
-  font-family: var(--font-data);
-  font-size: 11px;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--ink3);
-}
-/* 控件外观与 .au-f 的输入框同一套，避免两页两套皮肤 */
-.ae-f input,
-.ae-f select {
-  font: inherit;
-  font-size: 14px;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-  border: 1px solid var(--edge2);
-  border-radius: var(--r-md);
-  padding: 10px 13px;
-  min-width: 0;
-  appearance: none;
-  transition: border-color 0.18s, background 0.18s, box-shadow 0.18s;
-}
-.ae-f input:focus,
-.ae-f select:focus {
-  outline: none;
-  border-color: var(--acc);
-  background: color-mix(in srgb, var(--acc) 8%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 22%, transparent);
-}
-/* 搜索框要最宽：曲名可以很长，世代名最长也才 beyond the Ave. */
-.ae-filter .ae-f:first-child {
-  flex: 1 1 320px;
-}
-.ae-filter .ae-f:first-child input {
-  width: 100%;
-}
-.ae-filter .ae-go {
-  padding: 10px 22px;
-}
-/* 「重置」只是条文字链，底对齐到按钮中线 */
-.ae-reset {
-  padding-bottom: 12px;
-}
-/* 搜索框独占较宽的一格，世代下拉按内容宽 */
-.ae-filter .ae-f-q {
-  flex: 1 1 340px;
-}
-/* 服务器筛选 chips：直接复用 /songs/ 的 .sc-chip，这里只补与筛选条的间距。
-   注意 .sc-cats（songs.css）在 auth.css 之后加载且是同一特异性，光写 .ae-srv
-   会被它的 justify-content:center 盖掉 —— 所以这里带上 .sc-cats 提高特异性。 */
-.sc-cats.ae-srv {
-  justify-content: flex-start;
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--edge);
-}
-/* chip 是链接不是按钮：去掉下划线，hover/焦点沿用 .sc-chip 自己的规则 */
-.ae-srv .sc-chip {
-  text-decoration: none;
-}
-
-/* 列表栅格：沿用 /songs/ 的列宽，但卡片里多一行「编辑」按钮，行距给足 */
-.ae-grid {
-  align-items: stretch;
-}
-.ae-card .ae-edit {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  align-self: flex-start;
-  margin: 9px 2px 0;
-  padding: 5px 14px;
-  font-family: var(--font-data);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  color: var(--acc);
-  border: 1px solid color-mix(in srgb, var(--acc) 42%, transparent);
-  border-radius: var(--pill);
-  text-decoration: none;
-  background: color-mix(in srgb, var(--acc) 10%, transparent);
-  transition: color 0.18s, border-color 0.18s, background 0.18s;
-}
-.ae-card .ae-edit:hover {
-  color: var(--ink);
-  border-color: var(--acc);
-  background: color-mix(in srgb, var(--acc) 22%, transparent);
-}
-.ae-card .ae-edit:focus-visible {
-  outline: 2px solid var(--acc);
-  outline-offset: 2px;
-}
-
-/* 分页条：居中的方块页码，当前页实心强调色 */
-.ae-pager {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  font-family: var(--font-data);
-  font-size: 12px;
-}
-.ae-pager a,
-.ae-pager > span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 34px;
-  height: 34px;
-  padding: 0 10px;
-  border-radius: var(--r-xs);
-  border: 1px solid var(--edge);
-  color: var(--ink2);
-  text-decoration: none;
-  background: color-mix(in srgb, var(--glass2) 62%, transparent);
-}
-.ae-pager a:hover {
-  color: var(--ink);
-  border-color: var(--edge2);
-}
-.ae-pager .is-on {
-  color: var(--on-acc);
-  background: var(--acc);
-  border-color: var(--acc);
-  font-weight: 700;
-}
-.ae-pager .is-off {
-  opacity: 0.4;
-}
-.ae-pager .is-gap {
-  border-color: transparent;
-  background: none;
-  min-width: 18px;
-  padding: 0;
-  color: var(--ink3);
-}
-
-/* 编辑表单：比账户页的 .au-form（460px 单列）宽一些，定数三连要并排 */
-.ae-form {
-  max-width: 620px;
-  margin-top: 20px;
-}
-/* 只读区与表单同宽：两个块宽度不一致时右侧会空出一条，看着像没对齐 */
-.ae-readonly {
-  max-width: 620px;
-  margin-bottom: 4px;
-}
-.ae-diffs {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.ae-diffhint {
-  margin: -8px 0 0;
-}
-.ae-actions {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-/* 窄屏：只读区 6 行在手机上占掉半个屏，先把行高收紧；
-   字段级的上下堆叠已经由上面 .au-kv 的 620px 媒体查询处理 */
-@media (max-width: 620px) {
-  .ae-readonly > div {
-    padding: 8px 12px;
-  }
-  .ae-filter {
-    align-items: stretch;
-  }
-  .ae-filter .ae-f {
-    flex: 1 1 100%;
-  }
-  .ae-reset {
-    padding-bottom: 0;
-  }
-  .ae-diffs {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-  .ae-diffhint {
-    margin: 0;
-  }
 }

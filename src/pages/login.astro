@@ -2,6 +2,8 @@
 // 登录页。表单直提交到 /api/auth/login，无 JS 也能用。
 import Layout from '../layouts/Base.astro';
 import '../styles/auth.css';
+import Shell from '../components/auth/Shell.astro';
+import Icon from '../components/auth/Icon.astro';
 import Turnstile from '../components/Turnstile.astro';
 import { pageTitle } from '../lib/title';
 import { authError } from '../lib/auth-messages';
@@ -19,27 +21,72 @@ const err = authError(Astro.url.searchParams.get('e'));
 const nextRaw = Astro.url.searchParams.get('next') ?? '';
 // 防开放重定向：只接受以单个 / 开头的站内路径，砍掉 //evil.com 与绝对 URL
 const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : '/account/';
+// 从左栏 OAuth 键点进来会带 ?oauth=xxx：后端未接，先如实说明会走邮箱表单
+const oauth = Astro.url.searchParams.get('oauth');
+const oauthName = oauth === 'github' ? 'GitHub' : oauth === 'google' ? 'Google' : '';
+// 邮箱回填：接口失败时经 ?email= 带回来，别让人重打一遍
+const email = Astro.url.searchParams.get('email') ?? '';
 ---
 
 <Layout title={pageTitle('登录')} canonicalPath="/login/" description="登录 Beyond ↑ JUBEAT，参与站点编辑与活动。" noindex>
   <section class="band is-auth">
-    <div class="band-h">
-      <h1>登录</h1>
-      <em>sign in</em>
-    </div>
+    <Shell tab="login" heading="登录你的账号" sub="用注册时的邮箱与密码进入，登录后可以参与编辑与活动。">
+      {oauthName && (
+        <p class="au-alert is-note" role="status">
+          <Icon name="alert" />
+          {oauthName} 授权还在接通中，先在下面用邮箱登录。
+        </p>
+      )}
+      {err && (
+        <p class="au-alert" role="alert">
+          <Icon name="alert" />
+          {err}
+        </p>
+      )}
 
-    <div class="panel">
       <form class="au-form" method="post" action="/api/auth/login" novalidate>
-        {err && <p class="au-alert" role="alert">{err}</p>}
-
         <div class="au-f">
           <label for="lg-email">邮箱</label>
-          <input id="lg-email" name="email" type="email" autocomplete="username" required maxlength="254" />
+          <div class="au-in">
+            <Icon name="mail" />
+            <input
+              id="lg-email"
+              name="email"
+              type="email"
+              autocomplete="username"
+              placeholder="you@example.com"
+              value={email}
+              required
+              maxlength="254"
+            />
+          </div>
         </div>
 
         <div class="au-f">
           <label for="lg-pass">密码</label>
-          <input id="lg-pass" name="password" type="password" autocomplete="current-password" required maxlength="128" />
+          <div class="au-in">
+            <Icon name="lock" />
+            <input
+              id="lg-pass"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              placeholder="输入密码"
+              required
+              maxlength="128"
+            />
+            <button class="au-eye" type="button" data-eye="lg-pass" hidden aria-label="显示密码">
+              <Icon name="eye" />
+            </button>
+          </div>
+        </div>
+
+        <div class="au-row">
+          <label class="au-check">
+            <input type="checkbox" name="remember" value="1" />
+            记住我
+          </label>
+          <a class="au-link" href="/reset/">忘记密码？</a>
         </div>
 
         <input type="hidden" name="next" value={next} />
@@ -49,9 +96,10 @@ const next = /^\/(?!\/)/.test(nextRaw) ? nextRaw : '/account/';
         <button class="au-submit" type="submit">登录</button>
 
         <p class="au-alt">
-          还没有账号？<a href="/register/">注册一个</a>
+          还没有账号？<a class="au-link" href="/register/">注册一个</a>
         </p>
       </form>
-    </div>
+    </Shell>
   </section>
+
 </Layout>
