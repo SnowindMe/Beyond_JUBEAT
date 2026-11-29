@@ -14,7 +14,7 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { hashPassword, normalizeEmail, verifyTurnstile } from '../../../lib/auth';
-import { issueCode, mailBody, retireCodes, sendMail } from '../../../lib/mailer';
+import { issueCode, mailBody, sendMail } from '../../../lib/mailer';
 import { refundSend, takeSendSlot } from '../../../lib/send-limits';
 
 const MIN_PASS = 8;
@@ -146,8 +146,8 @@ export const POST: APIRoute = async ({ request }) => {
     return back(purpose, sent.error === 'mail-not-configured' ? 'mail-not-configured' : 'send-failed', keep);
   }
 
-  // 新码发出后，同用途的旧码一律作废：只认最新那封信，免得用户拿旧码试
-  await retireCodes(db, purpose, email).catch(() => null);
+  // 同用途旧码的作废在 issueCode 里完成（只认最新那封信）。它必须排在插入新行之前，
+  // 放这里就晚了——新码自己也会被标成已用，等于发出一封立刻失效的信。
 
   return new Response(null, {
     status: 303,

@@ -113,6 +113,12 @@ export async function issueCode(
   const code = randomCode();
   const now = Date.now();
   const id = crypto.randomUUID();
+
+  // 作废旧码必须排在新行插入之前。反过来（先插新行再统一 retire）会把刚发出去的这条
+  // 一起标成 consumed_at——用户拿到信、填进去，服务端却报 no-code。
+  // 2026-11-30 实测撞到：发出与作废落在同一毫秒，两条时间戳分别是 .154Z 与 .334Z。
+  await retireCodes(db, purpose, email).catch(() => null);
+
   await db
     .prepare(
       `INSERT INTO email_codes (id, purpose, email, code_hash, payload, created_at, expires_at)
