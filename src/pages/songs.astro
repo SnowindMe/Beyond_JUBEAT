@@ -23,7 +23,7 @@ import { pageTitle } from '../lib/title';
 import site from '../data/site.json';
 import { GEN_ORDER, GEN_JP, GEN_CN } from '../lib/gens';
 import { getAllSongs, type Song } from '../lib/song-data';
-import { CATS, catOf, countedIn, isLimitedEnded, isPickUp, todayISO, viewRows, type Srv } from '../lib/song-view';
+import { CATS, catOf, countedIn, isLimitedEnded, isPickUp, latestAddedAt, todayISO, viewRows, type Srv } from '../lib/song-view';
 import { env } from 'cloudflare:workers';
 import { loadAliasIndex } from '../lib/song-alias';
 
@@ -76,17 +76,19 @@ const CAT_GENS: Record<string, Record<string, string[]>> = {
 };
 // 服务器卡：卡片内 logo 在上、服务器名在下（主人 2026-10-21 指定）。
 // 国际服已移除（主人 2026-10-22）：曲库没有独立国际服数据，入口留着只会误导。
-// latest = 该服最近一次收录新曲的日期（主人 2026-11-14 给出：日服 2026-09-20、国服 2026-10-29；
-// 国服 2026-11-16 上新后由本人改为同日，与 jubility.astro 同值同源）。
-// 曲库数据里没有「收录日」这一列，也推不出来，所以是常量；某一服上新后要手动改这里。
+// latest = 该服最近一次收录新曲的日期。原先是一个要手改的常量，主人 2026-11-30
+// 「国服的 latest 不应该是固定值，它应该随着更新歌曲的最新上线日期走」——改为从 added_at_jp /
+// added_at_cn 现算（lib/song-view.ts 的 latestAddedAt），补录日期、上新都会自动跟上，不用再手改。
 // 文案主人定的是「Latest：」（首版写成 Lastest，2026-11-14 当场纠正）。
 const SRV_CARDS = [
   /* 卡片名只留 JP / CN（2026-11-18 主人：改用「服务器图标 + JP/CN」）。
      全称放在 title 里，读屏与悬停仍能读到；视觉上省下的宽度让名称与计数挤得进一行。 */
   /* 【2026-11-22 主人「曲目页的服务器 logo 也换成 unit 的 logo」】日服已经进到 U'nit，
      卡片图标跟着换；gen 一并更新（这张卡上不显示，但它是「这一服现在到哪一代」的口径）。 */
-  { id: 'jp', name: 'JP', full: 'Server · JP', gen: "U'nit", logo: 'unit', line: true, latest: '2026-09-20' },
-  { id: 'cn', name: 'CN', full: 'Server · CN', gen: '音乐魔方', logo: 'yymf', line: false, latest: '2026-11-16' },
+  /* 日服的 added_at_jp 目前整列为空（2026-11-16 拆列时「原在 added_at 有日期的全进 added_at_cn」），
+     现算会得到 null，所以留一个常量兜底；将来日服那列有数据了，max 会自动压过它。 */
+  { id: 'jp', name: 'JP', full: 'Server · JP', gen: "U'nit", logo: 'unit', line: true, latest: latestAddedAt(ALL, 'jp') ?? '2026-09-20' },
+  { id: 'cn', name: 'CN', full: 'Server · CN', gen: '音乐魔方', logo: 'yymf', line: false, latest: latestAddedAt(ALL, 'cn') },
 ] as const;
 
 // 按 视图服务器 → 分区 → 世代 建桶。
@@ -443,7 +445,8 @@ const TYPES = [
             {/* 最近收录日（主人 2026-11-14）：先说「这块多久没上新」，再让 logo 与名称说明是哪一服。
                 位置按主人同日改口放在 logo **上面**（原先在两枚徽章下面）。中性胶囊、不染主题色——
                 它是纯信息，不靠颜色强调；日期用数据字体。 */}
-            <b class="sc-tag sc-tag-l"><i class="sc-tag-l-k">Latest：</i><i class="sc-tag-l-d">{s.latest}</i></b>
+            {/* 曲库一条日期都没有时给「—」，别让胶囊里空着。 */}
+            <b class="sc-tag sc-tag-l" title={s.latest ? `最近收录 ${s.latest}` : '暂无收录日期'}><i class="sc-tag-l-k">Latest：</i><i class="sc-tag-l-d">{s.latest ?? '—'}</i></b>
             <img class={`sc-srv-logo${s.line ? ' sc-line' : ''}`} src={`/assets/images/logo/${s.logo}.webp`} alt="" width="176" height="60" loading="eager" decoding="async" />
             {/* 名称与总曲数并排两枚小徽章（主人 2026-10-22：总曲数放到名称右边，两个都做成徽章）。 */}
             <span class="sc-srv-meta">

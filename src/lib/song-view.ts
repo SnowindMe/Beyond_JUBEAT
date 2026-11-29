@@ -34,8 +34,18 @@ export const CATS: Record<Srv, string[]> = {
 //
 //   注意别和 Big Daddy 的国服行搞混：它的 gen 是「音乐魔方」，是国服自己的行，
 //   按刚才第 1 条留在「原创」。
-export const catOf = (s: Song, srv: Srv) =>
-  srv === 'cn' && s.gen !== '音乐魔方' ? 'KONAMI' : s.cat;
+// 「独占」是国服专属分区（华立独占），日服视图没有这一档，要还原成它的源生分类「授权」。
+// 这条是给 990 段里由人工指定为「独占原创」的旧框曲留的：它们本是日服授权曲，
+// 若原样写「独占」，日服视图的分区分块会把它们整块漏掉（CATS.jp 只有授权/原创）。
+// 「独占」同时也是国服视图里要能压过「旧框曲一律归 KONAMI」的那个标签：
+// 人工指定为独占的旧框曲，国服就该显示独占，不能被世代规则吞掉。
+// 其余旧框曲（category 是授权或原创）照旧归 KONAMI，别放宽成「是国服四档就照用」——
+// 那会让国服旧框的原创曲从 KONAMI 掉回原创分区，违反既定口径。
+export const catOf = (s: Song, srv: Srv) => {
+  if (srv !== 'cn') return s.cat === '独占' ? '授权' : s.cat;
+  if (s.cat === '独占') return '独占';
+  return s.gen !== '音乐魔方' ? 'KONAMI' : s.cat;
+};
 
 // 视图归属：行 = 一份谱面记录，各归各的世代。双服曲（如 Big Daddy）两服各有一行，
 // 国服视图只收「音乐魔方」世代的行，日服视图只收日服世代的行，避免同一首的两行串视图。
@@ -130,6 +140,36 @@ export function todayISO(d: Date = new Date()): string {
  */
 export const isLimitedEnded = (s: Song, today: string = todayISO()) =>
   !!s.lu && String(s.lu) < today;
+
+/**
+ * 该服最近一次收录新曲的日期 —— 服务器卡「Latest：」用（主人 2026-11-30：
+ * 「国服的 latest 不应该是固定值，它应该随着更新歌曲的最新上线日期走」）。
+ *
+ * 原来两页各写一个常量，一上新就得手改两处、还容易漏改。改为从曲库现算：
+ * 取该服自己那一列（jp → dJp / cn → dCn）的最大日期，只在该服视图的行里取，
+ * 免得把另一服的日期算进本服。
+ *
+ * 为什么用 max 而不是「最后一行」：added_at 会补录（历史曲补日期），
+ * 顺序不可靠；日期是 YYYY-MM-DD 定长，字符串比较即时间比较。
+ * 一次都没有日期时返回 null，由调用方决定怎么显示（现在是显示「—」）。
+ */
+export function latestAddedAt(songs: Song[], srv: Srv): string | null {
+  const col = srv === 'cn' ? 'dCn' : 'dJp';
+  let max: string | null = null;
+  for (const s of viewRows(songs, srv)) {
+    const v = s[col];
+    if (isISODate(v) && (max === null || v > max)) max = v;
+  }
+  return max;
+}
+
+/** 真的存在的那一天才算：光匹配 YYYY-MM-DD 会把 2026-13-40 也放进来。 */
+function isISODate(v: string | null): v is string {
+  if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [y, m, d] = v.split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
 
 /** 国服视图去重键集合：国服自己的行（gen==='音乐魔方'）接管同名的日服行 */
 export const cnOwnKeys = (songs: Song[]) =>
