@@ -1,11 +1,11 @@
-<!-- deep-ptc:project-cards v1 next=R7,F2,Q1,T13 -->
+<!-- deep-ptc:project-cards v1 next=R8,F2,Q1,T13 -->
 # Project cards
 
 > Maintained by Deep PTC in DeepSeek Harness: edit in a Deep PTC conversation, view 特点卡片 / Project cards.
 > User-approved settings guide this project. Features and requirements are records that can be checked and corrected.
 
 ## Beyond_JUBEAT 工作约定
-<!-- card id=beyond-jubeat kind=setting category=conventions rev=1 updated=2026-11-24T20:58:36.829Z -->
+<!-- card id=beyond-jubeat kind=setting category=conventions rev=2 updated=2026-11-30T23:06:54.198Z -->
 
 - **R1** 站点是 Astro 7 + Cloudflare Workers + D1/R2，数据从 Excel 经 scripts/db 生成到 SQLite 再喂页面；不引入第二套框架或 ORM。
 - **R2** 上线只走 git push origin main，Workers Builds 自动构建；不本地 wrangler deploy（要推就推，未推就说清「仅本地提交」）。
@@ -13,6 +13,7 @@
 - **R4** UI 文案只显示中文，英文只用于需求理解与注释；视觉一律先量（getBoundingClientRect / getComputedStyle）再改。
 - **R5** 发版必须有正文说明（docs/releases/v<ver>.md + Release 正文），`--generate-notes` 只当辅助。
 - **R6** 技术细节写进 docs/ 对应主题文件，根 README 只当门面，不塞操作手册。
+- **R7** 视觉与动效一律跟本站既有体系同源，不另立风格：颜色只用世代令牌（--acc/--acc2/--acc-ink/--ink/--ink2/--edge），深浅两主题都要成立；底板用 --glass + 1px --edge，圆角只用 --r/--r-md/--r-sm/--r-xs/--r-hair/--pill，数据走 --font-data，不写死色值和圆角。动效只动 opacity/transform 与颜色：交互反馈 0.16–0.20s，按压回弹 cubic-bezier(0.22,0.7,0.3,1)，入场/揭示 cubic-bezier(0.22,1,0.36,1) 且 ≤0.6s，错开 stagger 每项 30–60ms；不新增贝塞尔、不引入动画库。每条动画配 prefers-reduced-motion 关掉位移/缩放/持续循环，颜色过渡可留。列表类只对可见的前十几项做 stagger，其余随父级淡入。验收在 1440 与 390 两档实测时长与位移并报数，不以「看起来顺」结案。
 
 
 ## 已实现的功能
