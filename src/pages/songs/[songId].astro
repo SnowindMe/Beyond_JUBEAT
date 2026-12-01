@@ -207,16 +207,20 @@ const GEN_LOGO: Record<string, string> = {
   "U'nit": 'unit',
   音乐魔方: 'yymf',
 };
-/* gen ink: saucer #37474F is 1.99:1 against #0b0f14 */
+/* gen ink：徽章字色只在白字与深字之间取一个，判据是**哪个真的更清楚**，不是亮度阈值。
+   【2026-12-01 审计】原先写死 l < 0.3 → 白字：jubeat #2f86e6（L=0.234）被判成白字，
+   实际白字 3.70:1、深字 5.19:1；clan_blue 3.13、qubell 3.57、prop 4.17 同样错判。
+   改成两色各算一遍对比度取高者，底色再极端也只会走对的那一边。 */
 const inkOn = (hex) => {
   if (!hex) return '#0b0f14';
   const c = hex.replace('#', '');
   const lin = (v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-  const l =
-    0.2126 * lin(parseInt(c.slice(0, 2), 16) / 255) +
-    0.7152 * lin(parseInt(c.slice(2, 4), 16) / 255) +
-    0.0722 * lin(parseInt(c.slice(4, 6), 16) / 255);
-  return l < 0.3 ? '#ffffff' : '#0b0f14';
+  const lum = (r, g, b) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const l = lum(parseInt(c.slice(0, 2), 16) / 255, parseInt(c.slice(2, 4), 16) / 255, parseInt(c.slice(4, 6), 16) / 255);
+  const ratio = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  const dark = ratio(l, 0.0065); // #0b0f14 的亮度
+  const white = ratio(l, 1);
+  return white > dark ? '#ffffff' : '#0b0f14';
 };
 const genLogo = song ? GEN_LOGO[song.gen] : undefined;
 // clan 走 EXT 分段取色，其余世代用固定色（见上面两处注释）

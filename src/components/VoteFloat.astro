@@ -105,7 +105,10 @@ const url = 'https://wj.qq.com/s2/28779222/lblc/';
     align-items: center;
     justify-content: center;
     gap: 5px;
-    padding: 1px 0 2px;
+    /* 【2026-12-01 审计】竖排态原先没有水平 padding，命中宽度只有 14.4（下限 24）。
+       竖向两个方向各留 1px 的重叠不产生视觉位移，横向补到 24。 */
+    padding: 1px 5px 2px;
+    min-width: 24px;
     color: var(--ink);
     text-decoration: none;
     border-radius: 0 var(--r-sm) var(--r-sm) 0;

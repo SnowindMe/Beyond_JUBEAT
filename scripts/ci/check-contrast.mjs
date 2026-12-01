@@ -171,6 +171,11 @@ const readTheme = ({ key, block }) => {
   const base = get('--base');
   const ink = get('--ink');
   const acc = get('--acc');
+  /* --acc-ink 是「可读版 --acc」，在 :root 里写成 var(--acc)（深色世代多数不覆写）。
+     直接拿字面量去 hexToRgb 会失败、整条检查被 filter 掉且不报错，所以这里解一层 var()。 */
+  const accInkRaw = get('--acc-ink') ?? acc;
+  const vm = /^var\((--[\w-]+)\)$/.exec(accInkRaw);
+  const accInk = vm ? get(vm[1]) ?? acc : accInkRaw;
   const glass = parseColor(get('--glass'));
   const panel = glass ? over(glass.color, glass.alpha, base) : base;
   // 浅底 / 深底：按 --base 的相对亮度判（> 0.5 视为浅色世代）。
@@ -184,6 +189,7 @@ const readTheme = ({ key, block }) => {
     ink2: get('--ink2'),
     ink3: get('--ink3'),
     acc,
+    accInk,
     panel,
     isLight,
     // WELCOME TO 的用色：浅底世代压暗过（见 theme.css 的 --wl-acc），缺省沿用 --acc
@@ -236,6 +242,16 @@ const CHECKS = [
     bg: (t) => over(t.acc, 0.14, t.base),
     min: 4.5,
     themes: 'light',
+  },
+  // 顶栏「当前所在页」（2026-12-01 审计加）。15px 粗体不够 18.66px 大字号线，按 4.5 判。
+  // 底是 acc 14% 与 ink 6% 两层半透明叠加（theme.css:452-453）。
+  // 文字用 --acc-ink 而不是 --acc：--acc 在浅色世代的玻璃底上只有 1.02~1.83。
+  // 遍历 17 世代实测：没覆写 --acc-ink 的 5 个深色世代原先 3.89~4.50，已逐个压深。
+  {
+    name: '顶栏当前页 (.top nav a.on)',
+    fg: (t) => t.accInk,
+    bg: (t) => over(t.acc, 0.14, over(t.ink, 0.06, t.panel)),
+    min: 4.5,
   },
   // 首屏标题行「WELCOME TO」（2026-10-27 改用主题色 --acc）。它是大字，按 3:1 判。
   // 浅底世代走 --wl-acc（knit/ripples 的 --acc 只有 1.83/2.23，已各自压暗）。

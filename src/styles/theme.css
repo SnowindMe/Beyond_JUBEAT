@@ -1607,7 +1607,12 @@ html[data-g="knit"] #wordLogo {
 .foot-dsh {
     display: inline-flex;
     margin-top: 2px;
-    line-height: 0;
+    /* 【2026-12-01 审计】line-height:0 会让 inline-flex 的高度塌成 img 的 20px，
+       触控目标只有 121x20（下限 24）。上下各补 12px padding 拉到 44 高，
+       负 margin 抵回，页脚整体高度不变；line-height 归 1 让降级文字也能撑开。 */
+    padding: 12px 0;
+    margin-bottom: -10px;
+    line-height: 1;
     opacity: 0.9;
     transition: opacity 0.2s;
 }
@@ -1813,8 +1818,10 @@ html[data-g="knit"] #wordLogo {
    而 --ink 不知道它背后是一张亮黄照片。压一层 rgba(0,0,0,.34) 的底板就与底图无关了：
    金 #f0c05e 压在 .34 的黑上，在任何主题底图上都成立（对比约 9:1）。 */
 .links-pill.is-gold {
-    height: 22px;
-    padding: 0 8px;
+    /* 【2026-12-01 审计】原为 height: 22px 且 padding 0 8px，纵向外边距被这一条盖掉，
+       触控目标只有 22 高（下限 24）。抬到 26 与站点其它徽章同高。 */
+    height: 26px;
+    padding: 0 10px;
     border-radius: 5px;
     background: rgba(0, 0, 0, 0.34);
     color: #f0c05e;
@@ -2066,6 +2073,9 @@ html[data-g="clan_blue"] {
     --scrim: rgba(0, 0, 0, 0.34);
     --base: #0a1424;
     --acc: #5c8dff;
+    /* 【2026-12-01 审计】顶栏当前页用 --acc-ink。本代 --acc 在「acc14%+ink6% 的玻璃底」上
+       只有 4.36:1，混 6% 白到 #6694ff 得 4.70；其余 clan 三代原本就过，不覆写。 */
+    --acc-ink: #6694ff;
     --acc2: #a9c3ff;
     --title: #e8efff;
     --tshadow: 0 4px 24px rgba(0, 0, 0, 0.6);
@@ -2121,7 +2131,7 @@ html[data-g="festo"] {
     --tshadow: 0 4px 26px rgba(0, 0, 0, 0.55);
 }
 html[data-g="knit"] {
-    --acc-ink: #86651c;
+    --acc-ink: #7b5d1a;
     --acc2-ink: #ac810d;
     color-scheme: light;
     /* WELCOME TO 用色：--acc #e0a92e 在 #f2eee4 上只有 1.83，压暗到 4.66 */
@@ -2148,7 +2158,8 @@ html[data-g="knit"] {
     --glass2: rgba(255, 253, 247, 0.72);
 }
 html[data-g="prop"] {
-    --acc-ink: #d42080;
+    /* 【2026-12-01 审计】#d42080 在选中态底纹上只有 3.89，压深到 #c01670 = 4.68 */
+    --acc-ink: #b11467;
     --acc2-ink: #ff3f9b;
     color-scheme: light;
     /* 焦点环：--acc 在本代底上对比度不足 3:1，改用一档更深的同色系 */
@@ -2171,7 +2182,8 @@ html[data-g="prop"] {
     --glass2: rgba(255, 255, 255, 0.74);
 }
 html[data-g="qubell"] {
-    --acc-ink: #32749a;
+    /* 【2026-12-01 审计】#32749a 在选中态底纹上只有 4.16，压深到 #2a6384 = 5.36 */
+    --acc-ink: #2a6384;
     --acc2-ink: #3493c5;
     color-scheme: light;
     /* 色调（2026-10-24 主人指出「主题色是错的」后修正）：
@@ -2248,6 +2260,10 @@ html[data-g="jubeat"] {
     --scrim: rgba(2, 8, 20, 0.42);
     --base: #050e22;
     --acc: #2f86e6;
+    /* 【2026-12-01 审计】深色世代同样要覆写 --acc-ink：回落成 --acc 时它在玻璃底上
+       只有 4.50:1（选中态再叠 14% 底纹后同值），正好卡线。提亮三档到 #4a97ea = 5.48，
+       色相不动；描边/底纹仍用 --acc，品牌观感不变。 */
+    --acc-ink: #4a97ea;
     --acc2: #7fc4ff;
     --title: #e8f4ff;
     --tshadow: 0 0 24px rgba(47, 134, 230, 0.8), 0 0 64px rgba(47, 134, 230, 0.32);
@@ -2258,7 +2274,7 @@ html[data-g="jubeat"] {
    仍保持浅色世代：深字 + 白卡片，只是底子从「白得发光」变成「灰绿雾面」。
    主色取字标薄荷绿 #70c5b7，粉 #ff9fb2 做次色。 */
 html[data-g="ripples"] {
-    --acc-ink: #357469;
+    --acc-ink: #306a60;
     --acc2-ink: #e75172;
     color-scheme: light;
     /* 焦点环：--acc 在本代底上对比度不足 3:1，改用一档更深的同色系 */
@@ -2287,7 +2303,8 @@ html[data-g="ripples"] {
    主色点取背景里那抹金黄，压暗到能在米白底上读（#e0a800 在 #fdf8ec 上只有 2.03，
    文字一律走 --acc-ink / --wl-acc 的 #8a6a00 = 4.78）。 */
 html[data-g="unit"] {
-    --acc-ink: #8a6a00;
+    /* 【2026-12-01 审计】#8a6a00 在选中态底纹上只有 4.41，压深到 #7d6000 = 5.23 */
+    --acc-ink: #7d6000;
     --acc2-ink: #9a6a12;
     color-scheme: light;
     --wl-acc: #8a6a00;
@@ -2314,7 +2331,8 @@ html[data-g="unit"] {
 /* 音乐魔方（国服）：底板是青→粉糖果亮图，和 ripples 同策——保留浅色主题，
    用淡薰衣草 veil 把背景压暗一档，保证深字与白卡片的对比。 */
 html[data-g="yymf"] {
-    --acc-ink: #3265d5;
+    /* 【2026-12-01 审计】#3265d5 在选中态底纹上只有 4.23，压深到 #2b56b4 = 5.42 */
+    --acc-ink: #2b56b4;
     --acc2-ink: #db5a9b;
     color-scheme: light;
     /* 焦点环：--acc 在本代底上对比度不足 3:1，改用一档更深的同色系 */
@@ -3092,7 +3110,12 @@ html[data-g="yymf"] {
     color: var(--acc);
 }
 .rc-target {
-    display: inline-block;
+    /* 【2026-12-01 审计】14px 正文的行盒实测 22px，低于触控下限 24。
+       改成 inline-flex + min-height 撑到 24 并垂直居中；max-width 已在下面限住，
+       长曲名照旧按 anywhere 折行，折行后是多个匿名 flex 项，仍逐行排。 */
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
     /* 链接名来自 target_label（「曲目：<曲名>」），曲名可以是一长串没有空格的中英混排。
        inline-block 默认按最长不可断处撑宽，窄屏（实测 441/390/360）会把整页顶出
        31–112px 的横向滚动 —— 所以要显式限宽 + 允许任意位置断行。 */
@@ -3204,11 +3227,10 @@ html[data-g="yymf"] {
         height: 26px;
         font-size: 12px;
     }
-    /* powered by dsh 官方徽章图只有 20 高：外侧补 padding 到 44 高，
-       负 margin 抵消，页脚整体高度不变。 */
+    /* powered by dsh 的 12px 上下 padding 已在基档统一给（见 .foot-dsh），
+       这里只把顶部负 margin 收小，窄屏页脚排得紧一点。 */
     .foot-dsh {
-        padding: 12px 0;
-        margin-top: -10px;
+        margin-top: -8px;
     }
     .foot-slogan {
         font-size: 12px;

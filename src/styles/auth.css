@@ -414,6 +414,11 @@
 
 /* 表单里的次要入口（忘记密码 / 去注册） */
 .au-link {
+  /* 【2026-12-01 审计】12.5px 行盒实测 17.8，触控目标不足 24。
+     inline-flex + min-height 撑到 24 并居中，下划线仍在边框位置。 */
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   font-size: 12.5px;
   color: var(--acc-ink);
   text-decoration: none;
