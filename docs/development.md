@@ -20,7 +20,7 @@ npm run dev              # astro dev，默认 4321
 | `npm run db`                      | xlsx 解析 → `data/jubeat.db` → 站点 JSON（重建本地曲库）             |
 | `npm run data`                    | 只重生成 `src/data/` 的聚合数据与曲绘                                |
 | `npm run patch` / `apply:patch`   | 生成 / 应用线上增量补丁                                              |
-| `npm run check`                   | 9 段自检，任何一段红都不能放行                                       |
+| `npm run check`                   | scripts/ci 全段自检（段数以 package.json 为准），任何一段红都不能放行                                       |
 | `npm run opt`                     | 压缩 `public/assets/images` 下的图片（原地覆盖）                     |
 | `npm run data:pull`               | 从 R2 拉回移出版本库的数据（`prebuild` 会自动跑）                     |
 | `npm run data:push -- --changed`  | 把本地改过的数据推到 R2（按 md5 比远端 ETag，没变的跳过）             |
