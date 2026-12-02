@@ -115,6 +115,14 @@ async function readRev(db: D1Database | undefined): Promise<number> {
 }
 
 /**
+ * 供别的模块取修订号（页面级边缘缓存要把 rev 拼进 key，见 src/middleware.ts）。
+ * 复用同一份 isolate 缓存，不在请求路径上多点一次 D1。
+ */
+export async function readSongRev(db: D1Database | undefined): Promise<number> {
+  return readRev(db);
+}
+
+/**
  * 缓存 key 分两种：
  *   baseKey —— 只认构建版本。静态文件只在重新部署时才会变，覆盖层怎么改它都不变，
  *              所以边缘缓存要按 baseKey 存，才能一直命中。

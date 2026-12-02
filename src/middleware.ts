@@ -26,6 +26,7 @@ import { withSecurityHeaders } from './lib/csp';
    老条目自然作废；代价是每次发版后每个 PoP 的第一次访问要真渲染一次（本来就该这样）。
    注意：import 的是构建期常量，运行时不变，不会让缓存 key 抖动。 */
 import { version as SITE_VERSION } from './data/site.json';
+import { readSongRev } from './lib/song-data';
 const CACHE_PREFIX = `/_jb-cache/v2/${SITE_VERSION}`;
 /** 新鲜期：这段时间内命中直接返回，连缓存校验都省了 */
 const FRESH_TTL = 300;
@@ -77,6 +78,11 @@ function respondWith(snapshot: Snapshot, body: ReadableStream<Uint8Array>, tag: 
   if (tag === 'STALE') {
     headers.set('cache-control', 'no-store, max-age=0');
     headers.delete('age');
+  } else {
+    /* 【2026-12-03】真渲染（MISS）同样不该让浏览器攒着：
+       与 relabel 同口径，浏览器每次回源，边缘 HIT 就够便宜了。 */
+    headers.set('cache-control', 'public, max-age=0, must-revalidate');
+    headers.delete('age');
   }
   return new Response(body, { status: snapshot.status, headers });
 }
@@ -85,6 +91,11 @@ function respondWith(snapshot: Snapshot, body: ReadableStream<Uint8Array>, tag: 
 function relabel(res: Response, tag: string): Response {
   const copy = new Response(res.body, res);
   copy.headers.set('x-jb-cache', tag);
+  /* 【2026-12-03】命中一律让浏览器每次回源验证：边缘这一跳本来就是 HIT（不渲染），
+     真正贵的是 SSR，让浏览器跟着 max-age 一起攒旧值只会让「改完不生效」更难解释。
+     回源后要么命中本 key（rev 没变），要么换 key 重渲（rev 变了），两种情况都对。 */
+  copy.headers.set('cache-control', 'public, max-age=0, must-revalidate');
+  copy.headers.delete('age');
   return copy;
 }
 
@@ -212,14 +223,28 @@ const handle: MiddlewareHandler = async (context, next) => {
 
   try {
     const cache = (caches as unknown as { default: Cache }).default;
+    /* 【2026-12-03 修订号进 key】页面缓存原来只按 pathname 存，后台改完曲目
+       在 FRESH_TTL(300s) 内仍吐旧 HTML —— 2026-12-03 实测：覆盖行已删、库已回落，
+       页面却持续吐旧标题。现在把 song_rev 拼进 key：后台保存会 bumpSongRev，
+       等于所有 PoP 立即换 key（旧条目留给陈旧层自然过期），不必等 TTL，也不必清 zone。
+       rev 读的是一行点查，isolate 内还有 5s 缓存（song-data.ts 的 readRev），
+       命中路径仍不碰 D1 以外的东西。 */
     /* 【2026-11-02 分段加载】key 的取舍按路径分两档：
        · 页面级（/songs/、/recent/）：只用 pathname。页面内容与查询串无关
          （日服/国服两套 body 都是服务端一起渲染），带上查询串等于给缓存留个后门。
        · 片段端点（/songs/frag?srv=&gen=）：**必须带上查询串**，否则所有世代的片段
          会共用同一个 key —— jubeat 的片段被当成 festo 的命中，页面直接错乱。 */
     const cachePath = url.pathname === '/songs/frag' ? url.pathname + url.search : url.pathname;
-    const freshKey = new Request(url.origin + CACHE_PREFIX + cachePath, { method: 'GET' });
-    const staleKey = new Request(url.origin + CACHE_PREFIX + '/stale' + cachePath, { method: 'GET' });
+    // 修订号只在**会显示曲名/定数的页面**上参与 key：/songs/（列表）、
+    // /songs/<id>/（详情）、/songs/frag（片段）。/ 与 /jubility/ 不吃覆盖层，
+    // 拼进去只会让每次后台保存都白废它们（jubility 是全站最贵的一页，更不该白废）。
+    // 用 &r= 而不是 #r=：Cache API 的 key 是整串 URL，fragment 在部分实现里会被
+    // 规范化掉，一丢就是静默失效；& 落在路径里一定会保留。
+    const revSuffix = /^\/songs(\/|$)/.test(url.pathname)
+      ? '&r=' + (await readSongRev(db))
+      : '';
+    const freshKey = new Request(url.origin + CACHE_PREFIX + cachePath + revSuffix, { method: 'GET' });
+    const staleKey = new Request(url.origin + CACHE_PREFIX + '/stale' + cachePath + revSuffix, { method: 'GET' });
 
     // ① 新鲜条目：直接返回，完全不进 SSR
     const fresh = await cache.match(freshKey);
