@@ -1,4 +1,4 @@
-<!-- deep-ptc:project-cards v1 next=R8,F4,Q1,T13 -->
+<!-- deep-ptc:project-cards v1 next=R8,F4,Q1,T15 -->
 # Project cards
 
 > Maintained by Deep PTC in DeepSeek Harness: edit in a Deep PTC conversation, view 特点卡片 / Project cards.
@@ -25,7 +25,7 @@
 
 
 ## Completed tasks / 已完成任务
-<!-- card id=tasks kind=tasks rev=11 updated=2026-11-30T22:15:34.291Z -->
+<!-- card id=tasks kind=tasks rev=13 updated=2026-12-02T18:23:50.463Z -->
 
 - **T6** [done] 首页与导航八条改版已发 v1.71.0 并上线：三枚按钮、Star 大按钮、游客头像、Jubeat相关改名与新增站点、README 致谢迁移、安装按钮下线；九段自检与 CI 全过，线上八项逐条实测通过。
 - **T7** [done] 首页 logo 尺寸统一（槽高 1em、整图自居中、等比不裁）与模块留白统一（--sec-gap）已落地并推送 7466626；随后 U'nit 按 --wl-s 0.65 单独缩小推送 160e319。四档无溢出，自检全过。
@@ -35,3 +35,5 @@
 - **T10** [done] 修复 769–809px 档首页曲绘墙横向溢出：根因是 .word-line 的 min-width 把左栏钉死 473.4px（em×18.21），该段栏宽仅 396–436px。--wl-em 下限 26px→20px 后十三档与 14 世代全无溢出、1440 逐值不变。推送 bab51b1，线上五档实测通过。 (11/26)
 - **T11** [done] jubeat.afx 是主人自己的动画文件，保留、不 commit — 工作区清理完成：根目录 114 个游离文件清到 15 个，释放 828MB，成片与动画源码留档，.gitignore 补忽略并推送 482ad45，九段自检全过。 (11/26)
 - **T12** [done] 把 public/songs/ 里新增的三首 Jack大本 音源改名（按对应歌曲 id）后上传到 R2，作为 wiki — 三首 Jack大本 音源按 songId 改名上传 R2（audio-map 78→81、来源标 Jack大本），上游清单重跑，发 v1.72.2 上线并逐项实测通过 (12/01)
+- **T13** [done] 后台改曲目改完刷新即生效：v1.72.4 落 song_overrides 覆盖层 + songs_eff 视图（只存被改过的列、视图用 json_type 判键存在、快照仍读基表当基线）；v1.72.5 把 song_rev 拼进 /songs* 与 /recent/ 的页面缓存 key 并改 max-age=0 must-revalidate。线上双向实测通过（写覆盖 MISS 即变、删覆盖 MISS 即回落、同 rev 回 HIT），两版均已发 Release。
+- **T14** [done] 查清「往 D1 传了数据、网页刷新看不到、必须构建才生效」的完整机制并给出修法 — 覆盖层与页面缓存两跳都上了线，线上双向实测通过，v1.72.4/v1.72.5 已发 Release (12/03)
