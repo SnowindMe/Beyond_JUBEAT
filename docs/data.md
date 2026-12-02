@@ -116,6 +116,7 @@ npx wrangler d1 execute beyond-jubeat --remote --file=db/migrate-auth.sql       
 npx wrangler d1 execute beyond-jubeat --remote --file=db/migrate-p0.sql         # 限流计数表 + 删冗余索引
 npx wrangler d1 execute beyond-jubeat --remote --file=db/migrate-song-tags.sql  # 曲目标签：漏跑则详情页标签 500
 npx wrangler d1 execute beyond-jubeat --remote --file=db/migrate-song-alias.sql # 曲目别名：漏跑则详情页别名 500
+npx wrangler d1 execute beyond-jubeat --remote --file=db/migrate-song-overrides.sql # 曲目覆盖层：漏跑则后台改完仍然不生效（读视图报错）
 ```
 
 另有 `db/migrate-added-at-split.sql` 是**一次性**迁移（把 `added_at` 拆成 `added_at_jp` / `added_at_cn`），线上已跑过；新库由 `schema.sql` 直接建全，重复跑会因列已存在失败，不要再执行。

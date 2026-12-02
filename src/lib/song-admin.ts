@@ -329,8 +329,8 @@ export function buildSongListQuery(input: SongListInput): {
   const perPage = Math.max(1, Math.min(200, Math.floor(input.perPage)));
   const page = Math.max(1, Math.floor(input.page));
   return {
-    countSql: `SELECT COUNT(*) AS n FROM songs ${where}`,
-    listSql: `SELECT ${SONG_COLUMNS} FROM songs ${where} ORDER BY gen_name, ext DESC, title LIMIT ? OFFSET ?`,
+    countSql: `SELECT COUNT(*) AS n FROM songs_eff ${where}`,
+    listSql: `SELECT ${SONG_COLUMNS} FROM songs_eff ${where} ORDER BY gen_name, ext DESC, title LIMIT ? OFFSET ?`,
     params,
     limit: perPage,
     offset: (page - 1) * perPage,
@@ -340,12 +340,85 @@ export function buildSongListQuery(input: SongListInput): {
 /** 编辑页读单行：直接读原始列（不经 lib/db.ts 的 60s 缓存，改完马上回看要是新值） */
 export const SQL_EDIT_ROW = `SELECT song_id, title, artist, bpm, gen_name, server_jp, server_cn, category,
             bsc, adv, ext, alt, has_hold, cover, added_at_jp, added_at_cn, unlock_note, id_kind
-       FROM songs WHERE song_id = ?`;
+       FROM songs_eff WHERE song_id = ?`;
 
+/**
+ * 【保留说明】写 songs 基表的老语句，2026-12-03 起不再被调用。
+ *
+ * 后台保存改走 song_overrides 覆盖层（页面读的是静态快照，直接改 songs 只会改到
+ * 一个没人读的地方）。留着它是为了「哪天要回写基表」时有个现成的、字段集已经
+ * 对齐 parseSongForm 的语句；一旦确认不回写就删。
+ */
 export const SQL_UPDATE = `UPDATE songs
    SET title = ?, artist = ?, bpm = ?, bsc = ?, adv = ?, ext = ?, unlock_note = ?, cover = ?,
        has_hold = ?
  WHERE song_id = ?`;
+
+
+// ---------- 覆盖层 patch ----------
+
+/** 可覆盖的列名（= songs 表列名，也是 song_overrides.patch 的键） */
+export const PATCH_COLS = [
+  'title', 'artist', 'bpm', 'bsc', 'adv', 'ext', 'unlock_note', 'cover', 'has_hold',
+] as const;
+export type PatchCol = (typeof PATCH_COLS)[number];
+export type SongPatch = Partial<Record<PatchCol, string | number | null>>;
+
+/** 基表行（覆盖前）：只取可覆盖的列 */
+export type BaseRow = {
+  song_id: string;
+  title: string;
+  artist: string | null;
+  bpm: string | null;
+  bsc: number | null;
+  adv: number | null;
+  ext: number | null;
+  unlock_note: string | null;
+  cover: string | null;
+  has_hold: number | null;
+};
+
+/**
+ * 由「基表原值 + 提交后的值」算出覆盖 patch。
+ *
+ * **只收与基表不同的列**，不是把所有字段一股脑塞进去——这一点是覆盖语义的关键：
+ * 把某一列改回原样时，patch 里就不该再有这个键，读取端才会重新透出基表值。
+ * 否则那条覆盖会把值钉死在「改回来的这一版」上，将来数据重灌也带不动它。
+ *
+ * 返回值里没有任何键 = 这一行不需要覆盖（调用方据此 DELETE 掉整行）。
+ *
+ * 空串与 NULL 视为同一件事：表单清空就是 NULL，把空串写进覆盖会让页面显示空
+ * 而不是回退到基表值。
+ */
+export function buildPatch(base: BaseRow, next: SongEditFields): SongPatch {
+  const out: SongPatch = {};
+  const put = (col: PatchCol, b: string | number | null, a: string | number | null) => {
+    const bv = b === '' ? null : b;
+    const av = a === '' ? null : a;
+    if (bv !== av) out[col] = av;
+  };
+  put('title', base.title, next.title);
+  put('artist', base.artist, next.artist);
+  put('bpm', base.bpm, next.bpm);
+  put('bsc', base.bsc, next.bsc);
+  put('adv', base.adv, next.adv);
+  put('ext', base.ext, next.ext);
+  put('unlock_note', base.unlock_note, next.unlock);
+  put('cover', base.cover, next.cover);
+  put('has_hold', base.has_hold, next.hasHold);
+  return out;
+}
+
+/** 覆盖前读基表原值：只取可覆盖列，用来算 patch（也用来拼 before 文案） */
+export const SQL_BASE_ROW = `SELECT song_id, title, artist, bpm, bsc, adv, ext, unlock_note, cover, has_hold
+       FROM songs WHERE song_id = ?`;
+
+export const SQL_OVERRIDE_UPSERT = `INSERT INTO song_overrides (song_id, patch, updated_at, updated_by)
+  VALUES (?, ?, ?, ?)
+  ON CONFLICT(song_id) DO UPDATE SET patch = excluded.patch,
+    updated_at = excluded.updated_at, updated_by = excluded.updated_by`;
+
+export const SQL_OVERRIDE_DELETE = 'DELETE FROM song_overrides WHERE song_id = ?';
 
 export const SQL_RECENT_INSERT = `INSERT INTO recent_changes
    (changed_at, user, target_label, target_href, summary, before_text, after_text)

@@ -13,6 +13,9 @@
 //   4. 参数校验：定数 0–11、最多一位小数、空=NULL；标题/艺人长度上限；songId 必须存在
 //   4b. 长押谱 has_hold 三态：1 / 0 / NULL 各自原样落库，NULL 不会被写成 0
 //   5. recent_changes 的列名与顺序跟 db/schema.sql 完全一致
+//   6. 覆盖层（2026-12-03）：写的是 song_overrides 而不是 songs；patch 只收差异列；
+//      改回基表原样要删掉覆盖行。凡是「写完读回来」的地方一律读 songs_eff 视图——
+//      页面的读路径就是 views，读基表会变成一条测不到东西的假断言。
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -42,12 +45,15 @@ db.exec(schema);
 
 db.prepare(
   `INSERT INTO songs (song_id, id_kind, title, artist, bpm, gen_name, server_jp, server_cn,
-                      category, bsc, adv, ext, alt, cover, added_at_jp, added_at_cn, unlock_note)
-   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                      category, bsc, adv, ext, alt, cover, added_at_jp, added_at_cn, unlock_note, has_hold)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 ).run(
   '80001015', 'official', 'アガット', 'Bazole', '190', 'beyond the Ave.', 1, 0,
   // 上线日期 2026-11-16 拆成 jp/cn 两列后，这里是日服曲，日期填 jp 列、cn 列留空
-  '原创', 3.0, 7.0, 10.0, 1, 'id71588407.webp', '2024-03-01', null, '日服解禁池 #3'
+  '原创', 3.0, 7.0, 10.0, 1, 'id71588407.webp', '2024-03-01', null, '日服解禁池 #3',
+  // has_hold 必须一并给：基表留空而 base 表单带 '1' 时，「没改长押」也会被算成一次差异，
+  // patch 里就多一个 has_hold，把「覆盖层只存被改过的列」这条断言带崩。
+  1
 );
 
 /** 最小 D1 替身：只实现 prepare/bind/first/all/run/batch */
@@ -184,8 +190,16 @@ console.log('[放行路径]');
   });
   ok('维护者 → 303 且带 ok=saved', res.status === 303 && /ok=saved/.test(res.location ?? ''), res.location);
 
-  const row = db.prepare('SELECT ext, unlock_note FROM songs WHERE song_id = ?').get('80001015');
-  ok('songs 已写入新值', row.ext === 10.6 && row.unlock_note === '日服解禁池 #4', JSON.stringify(row));
+  const row = db.prepare('SELECT ext, unlock_note FROM songs_eff WHERE song_id = ?').get('80001015');
+  ok('视图已透出新值', row.ext === 10.6 && row.unlock_note === '日服解禁池 #4', JSON.stringify(row));
+
+  // 覆盖层只该有「与基表不同」的那两列，不能把整行字段一股脑抄进去
+  const ov = db.prepare('SELECT patch FROM song_overrides WHERE song_id = ?').get('80001015');
+  const patch = JSON.parse(ov?.patch ?? '{}');
+  ok('覆盖层只存差异列', Object.keys(patch).sort().join(',') === 'ext,unlock_note', ov?.patch ?? '(无覆盖行)');
+  // 基表本身不许被写：页面读的是视图，基表一动下次构建会把改动抄进 JSON，就掩盖了覆盖层的存在
+  const raw = db.prepare('SELECT ext FROM songs WHERE song_id = ?').get('80001015');
+  ok('基表 songs 保持原值不动', raw.ext === 10, String(raw.ext));
 }
 {
   const rows = db.prepare('SELECT * FROM recent_changes ORDER BY change_id DESC').all();
@@ -205,12 +219,15 @@ console.log('[放行路径]');
     r.before_text + ' | ' + r.after_text);
   ok('改前文本不含未改动字段', !/曲名/.test(r.before_text), String(r.before_text));
 }
-// 把 songs 行恢复成 base 的原样，供「没有改动」用例使用
-const resetSong = () =>
+// 把这一首彻底恢复成 base 的原样：基表值回填 + 清掉覆盖行，供「没有改动」用例使用。
+// 只回填基表是不够的——覆盖行还在，视图就仍是被改过的值。
+const resetSong = () => {
+  db.prepare('DELETE FROM song_overrides WHERE song_id = ?').run('80001015');
   db.prepare(
     `UPDATE songs SET title = ?, artist = ?, bpm = ?, bsc = ?, adv = ?, ext = ?,
        unlock_note = ?, cover = ?, has_hold = 1 WHERE song_id = ?`
   ).run(base.title, base.artist, base.bpm, 3, 7, 10, base.unlock, base.cover, '80001015');
+};
 {
   resetSong();
   const n = db.prepare('SELECT COUNT(*) AS n FROM recent_changes').get().n;
@@ -224,7 +241,7 @@ const resetSong = () =>
     user: { id: 'u3', name: '站长', role: 'owner' },
     form: { ...base, bsc: '', adv: '', ext: '', title: 'アガット' },
   });
-  const row = db.prepare('SELECT bsc, adv, ext FROM songs WHERE song_id = ?').get('80001015');
+  const row = db.prepare('SELECT bsc, adv, ext FROM songs_eff WHERE song_id = ?').get('80001015');
   ok('站长可编辑（role=owner 放行）', res.status === 303, res.status + ' ' + res.location);
   ok('定数留空 → NULL', row.bsc === null && row.adv === null && row.ext === null, JSON.stringify(row));
   // 还原，供后面的校验用例使用
@@ -267,7 +284,7 @@ for (const [name, patch, code] of badCases) {
     user: { id: 'u2', name: '维护者甲', role: 'maintainer' },
     form: { ...base, bsc: '0', ext: '11' },
   });
-  const row = db.prepare('SELECT bsc, ext FROM songs WHERE song_id = ?').get('80001015');
+  const row = db.prepare('SELECT bsc, ext FROM songs_eff WHERE song_id = ?').get('80001015');
   ok('定数边界 0 与 11 可写入', res.status === 303 && row.bsc === 0 && row.ext === 11,
     JSON.stringify(row) + ' ' + res.location);
 }
@@ -275,8 +292,12 @@ for (const [name, patch, code] of badCases) {
 // ---------- 4b. 长押谱三态（alt 与它无关，别混） ----------
 console.log('[长押谱三态]');
 {
-  const setHold = (v) => db.prepare('UPDATE songs SET has_hold = ? WHERE song_id = ?').run(v, '80001015');
-  const holdOf = () => db.prepare('SELECT has_hold FROM songs WHERE song_id = ?').get('80001015').has_hold;
+  // setHold 直接改基表：模拟「数据重灌」，顺带清覆盖行，等于把起点摆成确定值
+  const setHold = (v) => {
+    db.prepare('DELETE FROM song_overrides WHERE song_id = ?').run('80001015');
+    db.prepare('UPDATE songs SET has_hold = ? WHERE song_id = ?').run(v, '80001015');
+  };
+  const holdOf = () => db.prepare('SELECT has_hold FROM songs_eff WHERE song_id = ?').get('80001015').has_hold;
   const owner = { id: 'u3', name: '站长', role: 'owner' };
 
   setHold(1);
@@ -306,6 +327,66 @@ console.log('[长押谱三态]');
   ok('改前改后带得出三态文案', /长押谱：未知/.test(String(rows[0]?.before_text ?? '')), String(rows[0]?.before_text));
   ok('改后文案是「是」', /长押谱：是/.test(String(rows[0]?.after_text ?? '')), String(rows[0]?.after_text));
   setHold(1);
+}
+
+// ---------- 4c. 覆盖层语义 ----------
+console.log('[覆盖层]');
+{
+  const owner = { id: 'u3', name: '站长', role: 'owner' };
+  const patchOf = () =>
+    JSON.parse(db.prepare('SELECT patch FROM song_overrides WHERE song_id = ?').get('80001015')?.patch ?? 'null');
+  const eff = () => db.prepare('SELECT title, artist, ext FROM songs_eff WHERE song_id = ?').get('80001015');
+
+  resetSong();
+
+  // ① 单列改动：覆盖行里只该出现这一列
+  await run({ user: owner, form: { ...base, artist: 'Bazole feat. 某人' } });
+  ok('改一列 → 覆盖行只含这一列', JSON.stringify(patchOf()) === '{"artist":"Bazole feat. 某人"}',
+    JSON.stringify(patchOf()));
+  ok('视图透出改后的艺人', eff().artist === 'Bazole feat. 某人', String(eff().artist));
+
+  // ② 再改一列：两列都在（第二列不能把第一列顶掉）
+  await run({ user: owner, form: { ...base, artist: 'Bazole feat. 某人', unlock: '日服解禁池 #5' } });
+  ok('改第二列 → 第一列仍在补丁里',
+    Object.keys(patchOf()).sort().join(',') === 'artist,unlock_note', JSON.stringify(patchOf()));
+
+  // ③ 把第一列改回基表原值：该列的键必须消失，但整行覆盖不能消（第二列还在）
+  await run({ user: owner, form: { ...base, unlock: '日服解禁池 #5' } });
+  ok('改回基表原值 → 该列键消失', !('artist' in patchOf()), JSON.stringify(patchOf()));
+  ok('其它覆盖列不受影响', patchOf().unlock_note === '日服解禁池 #5', JSON.stringify(patchOf()));
+  ok('视图回落到基表艺人', eff().artist === 'Bazole', String(eff().artist));
+
+  // ④ 全部改回基表原值：整行覆盖删除，而不是留一条空 patch
+  await run({ user: owner, form: base });
+  ok('全部改回原样 → 覆盖行删除', db.prepare('SELECT 1 FROM song_overrides WHERE song_id = ?').get('80001015') === undefined);
+  const back = eff();
+  ok('视图完全回落到基表值', back.title === base.title && back.artist === base.artist && back.ext === 10,
+    JSON.stringify(back));
+
+  // ⑤ 覆盖成 NULL 与「没覆盖」必须能区分：把基表有值的列覆盖成空，
+  //    视图要出 NULL，而不是被 COALESCE 兜回原值
+  await run({ user: owner, form: { ...base, artist: '' } });
+  ok('覆盖成 NULL → 视图出 NULL（没被兜回原值）', eff().artist === null, String(eff().artist));
+  resetSong();
+
+  // ⑥ 孤儿覆盖行：表故意不加外键（seed 里有 DELETE FROM songs，带了外键就得 CASCADE，
+  //    重灌一次把真人编辑全清空）。代价是可能留下指向已删曲目的行，视图是 LEFT JOIN
+  //    所以不影响页面——但要能查得出来，否则库里会悄悄积攒无主行。
+  //    再造一次基表原样运行，确认正常保存不会误留孤儿。
+  await run({ user: owner, form: { ...base, artist: '孤儿测试' } });
+  const before = db.prepare('SELECT COUNT(*) n FROM song_overrides').get().n;
+  db.prepare('DELETE FROM songs WHERE song_id = ?').run('80001015');
+  const orphan = db.prepare(
+    'SELECT COUNT(*) n FROM song_overrides o LEFT JOIN songs s ON s.song_id = o.song_id WHERE s.song_id IS NULL'
+  ).get().n;
+  ok('删掉基表行后能查出孤儿覆盖行', orphan === 1, String(orphan) + ' / 覆盖行 ' + before);
+  ok('孤儿行不参与视图（LEFT JOIN 不会凭空多行）',
+    db.prepare('SELECT COUNT(*) n FROM songs_eff WHERE song_id = ?').get('80001015').n === 0);
+  // 复原：把基表行插回去，覆盖行应重新生效（证明孤儿只是暂时无主，不是坏了）
+  db.prepare('INSERT INTO songs (song_id, id_kind, gen_name, server_jp, server_cn, category, bsc, adv, ext, title, artist, has_hold) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
+    .run('80001015', 'official', 'g', 1, 0, 'c', 3, 7, 10, base.title, base.artist, 1);
+  ok('基表行回来后覆盖重新生效', eff().artist === '孤儿测试', String(eff().artist));
+  resetSong();
 }
 
 // ---------- 5. 表单模板的防护不能当防线 ----------

@@ -2,25 +2,28 @@
 
 > 面向：要改数据、加列、写查询的人。
 > DDL 权威是 [db/schema.sql](../db/schema.sql)（本地建库用，含 DROP，**别对线上跑**）；
-> 线上增量是 [db/migrate-users.sql](../db/migrate-users.sql)；
+> 线上增量是 [db/migrate-users.sql](../db/migrate-users.sql)、[db/migrate-song-overrides.sql](../db/migrate-song-overrides.sql)；
 > 生成物是 db/seed.sql（全量）与 db/patch.sql（增量，日常灌线上用）。
-> 本文数字实测于 **2026-11-04，v1.64.3**（songs 段仍是 2026-10-28 那批口径），
+> 本文数字实测于 **2026-11-04，v1.64.3**（songs 段仍是 2026-10-28 那批口径；
+> song_overrides 段是 2026-12-03 新增），
 > 复算命令写在每节末尾——数据会变，别当定值背。
 
 ## 0. 一句话总览
 
-十七张表，分三类，**性质完全不同，绝不能同框清空**：
+十九张表，分四类，**性质完全不同，绝不能同框清空**：
 
 | 类别 | 表 | 数据来源 | 清空后能否重建 |
 | --- | --- | --- | --- |
 | **曲库数据** | songs | npm run db 从 data/ 全量推导 | **能**（重跑就有） |
 | **曲库缓存修订** | song_rev（单行） | 后台改曲目时 bump | **能**，从 0 起步即可 |
+| **曲库字段覆盖** | song_overrides | 后台改曲目时写入差异 | **不能**，是真人编辑（见 §3.6b） |
 | **运行时数据** | recent_changes / users / sessions / oauth_accounts / role_requests / song_tags / song_alias | 站点运行中被写入 | **不能**，是真实用户与编辑记录 |
 | **计数缓存** | hot_hits / hot_snapshots / hot_ip_days / hot_gaps / auth_ip_minutes / auth_ip_hours / auth_email_ip_hours / auth_email_ip_days / auth_email_hours | 访问与登录时累加 | **能**，但会丢当天的热度与限流窗口 |
 
 这条区分不是洁癖，是 2026-10-28 实际踩出来的：seed.sql 曾带 DELETE FROM recent_changes;
 一次「重灌曲库」会把所有真人编辑记录删光且无法重建（已修）。详见 §6。
 2026-11-04 那批计数表全部**不进 seed.sql**，理由相同：它们是坡上的雪，不是底图。
+2026-12-03 的 song_overrides 同样不进 seed 的清空范围：它是真人在后台改出来的差异，重灌不能清掉。
 
 ---
 
@@ -251,6 +254,37 @@ state = pending / approved / rejected。
 用独立行而不是 songs 的 MAX(rowid)：rev 要能在「只改字段、不加行」时也变。
 初始化靠 schema 里的 INSERT OR IGNORE INTO song_rev (id, rev) VALUES (1, 0)。
 线上增量脚本是 db/migrate-p0.sql 的第 2 段（含本表与 hot_ip_days / hot_gaps）。
+
+---
+
+## 3.6b song_overrides —— 曲目字段覆盖层（2026-12-03）
+
+    song_id TEXT PRIMARY KEY / patch TEXT NOT NULL / updated_at TEXT NOT NULL / updated_by TEXT
+
+**它解决的正是 §3.6 里那句话的后半段。** rev +1 只让缓存 key 换掉，重读回来的还是同一个
+songs.json；后台改完字段，页面照样不变，得等一次构建——用户看到的现象就是「改了不生效」。
+本表把改动单独存起来，请求期套在快照上，改完即时可见。
+
+| 项 | 值 |
+| --- | --- |
+| patch | JSON 对象，键 = songs 的列名，**只存被改过的列**；某列改回基表原值时删掉该键，全部改回则整行删除 |
+| 读取端 | 统一走视图 **songs_eff**（songs LEFT JOIN 本表）。页面、后台列表、别名/标签接口全部读它，src 下已无 FROM songs |
+| 有意仍读基表 | SQL_BASE_ROW（算差异要原值）、build-data / build-search-key（快照是基线，见下）、build-db（数据源统计） |
+| 体积 | 一行 ≈ 几十字节，只有被改过的曲目才有行（通常几十行），不是 1276 行 |
+
+**为什么快照仍读基表**：层级是「基表 → 快照（基线）→ 运行时覆盖 → 生效值」（song-data.ts 的
+applyPatches）。若生成器读视图，覆盖值就被烤进快照，撤销一次改动后快照里还是旧值，撤销不生效。
+
+**视图必须用 json_type 判断键存不存在**：json_type(patch,'$.col') IS NULL 才算「没覆盖」。
+COALESCE 分不清「键不存在」与「键值为 null」，一用就同时错两处——只改一列时其余列被清空、
+有意清空的列被兜回原值。has_hold 是 1/0/NULL 三态，额外走 json_type = 'null' → NULL 再 CAST。
+
+**故意不加 REFERENCES songs(song_id)**：seed.sql 里有 DELETE FROM songs，带外键就得 CASCADE，
+重灌一次把真人编辑全清空。代价是可能留下指向已删曲目的孤儿行，视图是 LEFT JOIN 不影响页面，
+查法：SELECT song_id FROM song_overrides o LEFT JOIN songs s USING(song_id) WHERE s.song_id IS NULL。
+
+线上增量：**db/migrate-song-overrides.sql**（只建表 + 重建视图，不带 DROP TABLE，可重复执行）。
+自检断言在 scripts/ci/check-song-edits.mjs 的 [覆盖层] 段。
 
 ---
 

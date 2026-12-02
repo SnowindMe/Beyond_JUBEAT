@@ -50,11 +50,12 @@ export const POST: APIRoute = async ({ request, locals }) => {
     now: new Date().toISOString(),
   });
 
-  /* 曲目缓存 eviction —— 两件事，缺一不可：
-     ① song_rev 修订号 +1：缓存 key 里带着它（见 lib/song-data.ts），
-        换了号，所有 PoP 的旧边缘缓存与内存快照同时失效。
-        只清本 isolate 的内存是不够的——别的 PoP 手里仍有 1 年的副本。
-     ② 本 isolate 立刻清内存并删刚写过的那个 key，免得自己白等 60s 修订号缓存。 */
+  /* 改完之后先 bump 修订号，再清本 isolate 的缓存 —— 顺序不能反。
+     ① song_rev +1：所有 isolate 的快照 key 里都带着它（见 lib/song-data.ts），
+        换了号，别的 PoP 下一次请求必然重建，而不是端旧覆盖层给用户。
+        只清本 isolate 的内存是不够的——别的 PoP 手里仍有旧快照。
+     ② 清本 isolate 的内存快照与修订号缓存，让刚才那次改动对自己立刻可见。 */
+
   if (result.status === 303 && result.location?.includes('ok=saved')) {
     await bumpSongRev(db);
     invalidateSongsCache();

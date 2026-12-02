@@ -85,7 +85,7 @@ export async function fallbackPool(
   const orderDate = dcol ?? "COALESCE(added_at_jp, added_at_cn)";
   const { results } = await db
     .prepare(
-      `SELECT song_id FROM songs
+      `SELECT song_id FROM songs_eff
               WHERE ${where}
               ORDER BY (${orderDate} IS NULL), ${orderDate} DESC, song_id DESC
               LIMIT ?`,
@@ -189,7 +189,7 @@ export async function fortunePool(env: Env, srv?: Ssrv): Promise<PoolSong[]> {
   const { results } = await db
     .prepare(
       `SELECT song_id, title, artist, cover, bsc, adv, ext, has_hold, server_jp, server_cn
-              FROM songs WHERE ${where}`,
+              FROM songs_eff WHERE ${where}`,
     )
     .all<Row>();
   const rows = results ?? [];
@@ -214,7 +214,7 @@ export async function byIds(
   const marks = ids.map(() => "?").join(",");
   const { results } = await db
     .prepare(
-      `SELECT song_id, title, artist, cover, bsc, adv, ext, has_hold, server_jp, server_cn FROM songs
+      `SELECT song_id, title, artist, cover, bsc, adv, ext, has_hold, server_jp, server_cn FROM songs_eff
               WHERE song_id IN (${marks})${col ? ` AND ${col} = 1` : ""}`,
     )
     .bind(...ids)

@@ -13,14 +13,18 @@
 // 不带扩展名的相对路径解析不到（ERR_MODULE_NOT_FOUND）。Astro/Vite 两种写法都认，
 // 所以统一带 .ts —— 别为了「看起来干净」把扩展名去掉，会直接弄坏 npm run check。
 import {
+  buildPatch,
   buildRecentChangeRow,
   diffSong,
   GUARD_STATUS,
   parseSongForm,
   songEditGuard,
+  SQL_BASE_ROW,
   SQL_EDIT_ROW,
+  SQL_OVERRIDE_DELETE,
+  SQL_OVERRIDE_UPSERT,
   SQL_RECENT_INSERT,
-  SQL_UPDATE,
+  type BaseRow,
   type SongEditFields,
 } from './song-admin.ts';
 
@@ -148,24 +152,29 @@ export async function handleSongUpdate(input: UpdateInput): Promise<UpdateResult
 
   const change = buildRecentChangeRow(user!, diffs, { id: row.song_id, title: next.title }, now);
 
+  // 覆盖层：patch 必须相对**基表原值**算，不能相对上面那行（上面那行可能已经带着
+  // 上一次的覆盖）。基表原值单独再读一次，几十字节的局部读，比整表扫便宜得多。
+  const base = await db.prepare(SQL_BASE_ROW).bind(row.song_id).first<BaseRow>();
+  if (!base) {
+    // 视图里有、基表里没有：视图是 LEFT JOIN songs，正常不会发生，兜一下当找不到
+    return { status: 303, location: listHref('not-found') };
+  }
+  const patch = buildPatch(base, next);
+  const cols = Object.keys(patch);
+
   // 两件事要么都成、要么都不成：曲目改了却没留记录，等于悄悄改数据。
   // D1 的 batch 在同一事务里顺序执行。
+  //
+  // 写的是 song_overrides，不动 songs —— 页面读的静态快照套的是覆盖层，
+  // 所以这里写透之后刷新即生效，不必等一次构建（主人 2026-12-03 报的就是这个）。
+  // patch 落空 = 每一列都改回了基表原样，那就不该再留覆盖行，删掉让视图透出原值。
+  const write =
+    cols.length === 0
+      ? db.prepare(SQL_OVERRIDE_DELETE).bind(row.song_id)
+      : db.prepare(SQL_OVERRIDE_UPSERT).bind(row.song_id, JSON.stringify(patch), now, user!.name);
+
   await db.batch([
-    db
-      .prepare(SQL_UPDATE)
-      .bind(
-        next.title,
-        next.artist,
-        next.bpm,
-        next.bsc,
-        next.adv,
-        next.ext,
-        next.unlock,
-        next.cover,
-        // 三态原样落库：未知是 null，不 bind 成 0（schema 明说不要用 0 冒充未知）
-        next.hasHold,
-        row.song_id
-      ),
+    write,
     db
       .prepare(SQL_RECENT_INSERT)
       .bind(

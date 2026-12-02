@@ -49,7 +49,11 @@ const asciiRomaji = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g
   await k.init(new Analyzer());
 
   const db = new DatabaseSync(DB, { readOnly: true });
-  const rows = db.prepare('SELECT song_id, title, artist FROM songs ORDER BY song_id').all();
+  // 同 build-data.cjs：读基表 songs，不读 songs_eff。读音索引也是构建期基线产物，按 id 挂在快照上。
+  // 曲名被覆盖时运行时会把 sk 丢掉（song-overrides.ts 里 delete next.sk），避免在旧读音上误命中；
+  // 改回原名时 sk 自动恢复成这里的条目。若改成读视图，索引就会跟着某次覆盖漂移，
+  // 而撤销覆盖不会重新构建 —— 曲名回原名了、读音还是改名后的，反而误命中。
+  const rows = db.prepare('SELECT song_id, title, artist FROM songs_eff ORDER BY song_id').all();
   db.close();
 
   const out = {};

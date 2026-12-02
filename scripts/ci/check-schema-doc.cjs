@@ -20,6 +20,9 @@ if (!fs.existsSync(DB)) {
 
 const doc = fs.readFileSync(DOC, 'utf8');
 const d = new DatabaseSync(DB, { readOnly: true });
+// 【2026-12-03 有意继续读基表 songs，不读 songs_eff】本脚本验的是文档描述**数据源**的统计
+// （行数、分布、空值数），而覆盖层是运行时产物：它不改行数、也不该让文档数字跟着某次
+// 后台编辑跳动。真正要跟覆盖走的产物（songs.json、读音索引）各有自己的自检，已在那边改成读视图。
 const one = (q) => d.prepare(q).get().c;
 
 // [说明, 实测 SQL, 文档模板, 对照 SQL（可选，模板里的 {m}）]

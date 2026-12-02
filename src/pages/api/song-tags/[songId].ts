@@ -110,7 +110,7 @@ export const POST: APIRoute = async ({ params, request, locals }) => {
 
     // 曲名只用于最近更改里的「曲目：<曲名>」；查不到就退回用 id，记录仍能写。
     const songRow = await db
-      .prepare('SELECT title FROM songs WHERE song_id = ?')
+      .prepare('SELECT title FROM songs_eff WHERE song_id = ?')
       .bind(songId)
       .first<{ title: string }>();
     const song = { id: songId, title: songRow?.title ?? songId };

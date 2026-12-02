@@ -23,6 +23,7 @@
 // D1 在这条路径上只剩「读一行修订号」，单 isolate 60s 一次，与 1248 行的全表扫不是一个量级。
 
 import ASSET_VERSION from '../data/songs-version.json';
+import { applyPatches, loadPatches } from './song-overrides.ts';
 
 export type Song = {
   id: string;
@@ -87,7 +88,14 @@ type RevDB = { prepare(sql: string): { first<T>(): Promise<T | null> } };
 
 // song_rev 单行。读不到（老库还没建表 / 没种数据）就当 0，不能因为修订号缺失让整站 500。
 const SQL_REV = 'SELECT rev FROM song_rev WHERE id = 1';
-const REV_TTL_MS = 60_000;
+/**
+ * 修订号在 isolate 内缓存多久。
+ *
+ * **2026-12-03 从 60s 收到 5s**：以前 rev 只影响读静态 JSON 的新鲜度，60s 无所谓；
+ * 现在后台改的是覆盖层，rev 是「覆盖层变了」的唯一信号，缓存 60s 等于保存完
+ * 半分钟内别的 isolate 还端旧值给用户。5s 只有一行点查，成本可忽略。
+ */
+const REV_TTL_MS = 5_000;
 let revCache: { v: number; at: number } | null = null;
 
 /** 读修订号（isolate 内缓存 60s）。DB 缺失或查询失败都退 0，保证只影响新鲜度、不影响可用性。 */
@@ -106,8 +114,16 @@ async function readRev(db: D1Database | undefined): Promise<number> {
   return v;
 }
 
-const cacheKey = (origin: string, rev: number) =>
-  origin + SONGS_PATH + '?v=' + BUILD_VERSION + '&r=' + rev;
+/**
+ * 缓存 key 分两种：
+ *   baseKey —— 只认构建版本。静态文件只在重新部署时才会变，覆盖层怎么改它都不变，
+ *              所以边缘缓存要按 baseKey 存，才能一直命中。
+ *   snapKey —— 再加修订号。内存快照与它绑定，rev 一变就重建（覆盖层要重读）。
+ * 早先只有一个 key，rev 也在里面，于是每改一次曲目就连静态文件一起失效重读，
+ * 白白多付一次 1248 行的 JSON 解析。
+ */
+const baseKeyOf = (origin: string) => origin + SONGS_PATH + '?v=' + BUILD_VERSION;
+const snapKeyOf = (origin: string, rev: number) => baseKeyOf(origin) + '&r=' + rev;
 
 // 内存快照：只在版本与修订号都对上时才用，换了任何一个就重读。
 let snap: Song[] | null = null;
@@ -126,6 +142,13 @@ async function fetchAsset(assets: Fetcher, key: string): Promise<Song[]> {
 }
 
 /**
+ * 覆盖前的基线快照缓存。与 snap 分开存，是因为覆盖行会变而 base 不变：
+ * 覆盖一变（后台保存会 bump rev，cacheKey 跟着换）就重建，没必要连静态文件重读。
+ */
+let baseSnap: Song[] | null = null;
+let baseSnapKey = '';
+
+/**
  * 全量曲目（按 gen_name, ext DESC 排好序，直接喂给页面分组）。
  *
  * assets：env.ASSETS。origin：调用页的 Astro.url.origin（拼缓存 key 用）。
@@ -137,34 +160,47 @@ export async function getAllSongs(
   db?: D1Database,
   cf?: { waitUntil(p: Promise<unknown>): void }
 ): Promise<Song[]> {
-  const key = cacheKey(origin, await readRev(db));
+  const baseKey = baseKeyOf(origin);
+  const key = snapKeyOf(origin, await readRev(db));
   if (snap && snapKey === key) return snap;
   if (inflight && snapKey === key) return inflight;
 
   const task = (async (): Promise<Song[]> => {
-    // ② 边缘缓存：每个 PoP 一份，命中时连资源层都不碰
-    const cache = edgeCache();
-    let body: Song[] | null = null;
-    try {
-      const hit = await cache?.match(key);
-      if (hit) body = (await hit.json()) as Song[];
-    } catch {
-      body = null;
+    // ① 基线（静态文件 / 边缘缓存）：只在两边都没命中时才去读
+    let base = baseSnap && baseSnapKey === baseKey ? baseSnap : null;
+    if (!base) {
+      // ② 边缘缓存：每个 PoP 一份，命中时连资源层都不碰
+      const cache = edgeCache();
+      let body: Song[] | null = null;
+      try {
+        const hit = await cache?.match(baseKey);
+        if (hit) body = (await hit.json()) as Song[];
+      } catch {
+        body = null;
+      }
+
+      // ③ 静态文件：仍没有就真读一次，并把结果灌给该 PoP
+      if (!body) {
+        body = (await fetchAsset(assets, baseKey)).map(withKeys);
+        const put = cache
+          ?.put(baseKey, new Response(JSON.stringify(body), {
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          }))
+          .catch(() => {});
+        if (put) {
+          if (cf?.waitUntil) cf.waitUntil(put);
+          else await put;
+        }
+      }
+      base = body;
+      baseSnap = base;
+      baseSnapKey = baseKey;
     }
 
-    // ③ 静态文件：仍没有就真读一次，并把结果灌给该 PoP
-    if (!body) {
-      body = (await fetchAsset(assets, key)).map(withKeys);
-      const put = cache
-        ?.put(key, new Response(JSON.stringify(body), {
-          headers: { 'content-type': 'application/json; charset=utf-8' },
-        }))
-        .catch(() => {});
-      if (put) {
-        if (cf?.waitUntil) cf.waitUntil(put);
-        else await put;
-      }
-    }
+    // ④ 覆盖层：后台的字段改动叠在基线上。**不写进边缘缓存**，
+    // 否则要等缓存 key 换掉才能看见改动，等于又回到「必须构建」。
+    // 覆盖行数等于被改过的曲目数（通常几十行），一次全表读的开销可忽略。
+    const body = applyPatches(base, await loadPatches(db));
 
     snap = body;
     snapKey = key;
@@ -197,14 +233,15 @@ export async function getSongById(
 
 /**
  * 本地清缓存（后台保存后调用）。
- * key 里带修订号，删除只是为了不白等那 60s 的修订号缓存。
+ *
+ * 只清「叠加了覆盖层」的那几层：内存快照、单曲 Map、修订号缓存。
+ * **基线（baseSnap 与边缘缓存）不动** —— 它们只随构建版本变，覆盖层改了跟它们无关，
+ * 一起清掉等于每次都白白重读一遍 1248 行 JSON，正是这次要修掉的开销。
  */
-export function invalidateSongsCache(origin?: string) {
-  const old = snapKey;
+export function invalidateSongsCache() {
   snap = null;
   snapKey = '';
   byId = null;
   revCache = null;
   inflight = null;
-  if (old) edgeCache()?.delete(old)?.catch?.(() => {});
 }

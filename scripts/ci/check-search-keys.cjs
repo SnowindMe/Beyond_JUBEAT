@@ -24,7 +24,10 @@ const DB = path.join(ROOT, 'data/jubeat.db');
 const fail = [];
 const keys = JSON.parse(fs.readFileSync(KEYS, 'utf8'));
 const db = new DatabaseSync(DB, { readOnly: true });
-const rows = db.prepare('SELECT song_id, title, artist FROM songs').all();
+// 必须读 songs_eff、与生成器同源：生成器按**生效后**的曲名算读音，自检拿基表的原名对账
+// 就会两边打架——改了名的曲被报「缺读音条目」，改了读音的又被报「孤儿键」。
+// 拿基表对它只说明得了数据源，说不明产物对不对。
+const rows = db.prepare('SELECT song_id, title, artist FROM songs_eff').all();
 db.close();
 
 const byId = new Map(rows.map((r) => [r.song_id, r]));

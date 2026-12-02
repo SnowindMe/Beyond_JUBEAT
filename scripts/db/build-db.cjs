@@ -1023,6 +1023,10 @@ function buildSeedSql(db) {
     // 于是库里同时留下新旧两行，页面卡片数从 1150 涨到 1159。
     // 清空后再插，才是真正「seed = 目标状态」。
     // songs 是纯生成物（每行都由 data/ 下的输入推导），清掉可重建，所以这里清它是安全的。
+    // 【2026-12-03：song_overrides 不进清空范围】
+    // 它是运行时数据（后台编辑写、页面经 songs_eff 视图读），与 recent_changes 同性质：
+    // 源里没有、清掉不可重建。清 songs 时让它留着，重灌数据不会冲掉真人编辑。
+    // 代价是可能留下指向旧 songId 的孤儿覆盖行，视图是 LEFT JOIN，不影响页面。
     'DELETE FROM songs;',
     // 【2026-10-28 已移除 'DELETE FROM recent_changes;'】
     // 主人交代「除非必要，不要对线上 D1 全量灌表」。查下来最锋利的一刀就在这句：

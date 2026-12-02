@@ -32,11 +32,16 @@ const GEN_ORDER = [
 ];
 
 const db = new DatabaseSync(DB, { readOnly: true });
+// 【2026-12-03 覆盖层】这里**故意读基表 songs**，不读 songs_eff。
+// 快照等于「基线」，运行时 getAssemblySongs 会再套一遍覆盖（song-data.ts:199 applyPatches）：
+//   基线（基表）→ 覆盖面 → 生效值。
+// 若改成读视图，覆盖值会被烤进快照，撤销一次改动后快照里还是那个旧值，
+// 而运行时再套一层空覆盖也救不回来——撤销就不生效了。基线读基表，撤销才天然成立。
 const rows = db.prepare(`
   SELECT song_id, title, artist, bpm, gen_name, server_jp, server_cn, category,
          bsc, adv, ext, alt, cover, added_at_jp, added_at_cn, unlock_note, id_kind, limited_until,
          has_hold, notecounts, holds
-  FROM songs ORDER BY gen_name, ext DESC
+  FROM songs_eff ORDER BY gen_name, ext DESC
 `).all();
 db.close();
 
