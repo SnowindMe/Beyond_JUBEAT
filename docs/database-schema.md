@@ -285,6 +285,10 @@ COALESCE 分不清「键不存在」与「键值为 null」，一用就同时错
 
 线上增量：**db/migrate-song-overrides.sql**（只建表 + 重建视图，不带 DROP TABLE，可重复执行）。
 自检断言在 scripts/ci/check-song-edits.mjs 的 [覆盖层] 段。
+**页面级缓存也在 key 里带 rev（v1.72.5）**：本表生效之后，下一跳仍卡住——`src/middleware.ts` 自己还有一层页面边缘缓存，
+key 原来只用 pathname，`CACHE_PREFIX` 里也只有站点版本号。`src/middleware.ts:244` 现在对 `/songs*` 与 `/recent/` 把
+`song_rev` 拼进 key（`&r=`），保存抬高 rev 即全 PoP 换 key；`/` 与 `/jubility/` 不吃覆盖层，不拼。
+命中与真渲染的响应统一改写成 `Cache-Control: public, max-age=0, must-revalidate`，边缘这一跳本就是 HIT、真正贵的是 SSR。
 
 ---
 
