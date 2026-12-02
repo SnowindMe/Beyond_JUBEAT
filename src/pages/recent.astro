@@ -17,9 +17,10 @@ export const prerender = false;
 const db = (env as { beyond_jubeat?: D1Database })?.beyond_jubeat;
 const changes: RecentChange[] = await getRecentChanges(db);
 
-// 缓存口径与 /songs/ 一致：内容变化慢，允许浏览器短缓存、边缘稍久，
-// stale-while-revalidate 兜住边缘回源。后台编辑后要立刻看到新记录的话，
-// 由 /api/admin/song-update 侧不涉及——它的 303 跳回编辑页，用户自己刷新即可。
+// 本页在边缘缓存白名单内（middleware.ts:199 的 PUBLIC_CACHE 含 /recent/），
+// 【2026-12-03】key 里带 song_rev（middleware.ts:244 的 revSuffix），后台保存即换 key，
+// 刷新立刻能看到新记录。下面这三个数只作用于浏览器与 CF 静态层：中间件命中后
+// 统一改写成 max-age=0, must-revalidate，浏览器侧也不会攒住旧 HTML。
 Astro.response.headers.set(
   'cache-control',
   'public, max-age=30, s-maxage=300, stale-while-revalidate=60'

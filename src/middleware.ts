@@ -235,12 +235,13 @@ const handle: MiddlewareHandler = async (context, next) => {
        · 片段端点（/songs/frag?srv=&gen=）：**必须带上查询串**，否则所有世代的片段
          会共用同一个 key —— jubeat 的片段被当成 festo 的命中，页面直接错乱。 */
     const cachePath = url.pathname === '/songs/frag' ? url.pathname + url.search : url.pathname;
-    // 修订号只在**会显示曲名/定数的页面**上参与 key：/songs/（列表）、
-    // /songs/<id>/（详情）、/songs/frag（片段）。/ 与 /jubility/ 不吃覆盖层，
-    // 拼进去只会让每次后台保存都白废它们（jubility 是全站最贵的一页，更不该白废）。
+    // 修订号只在**会被后台改动影响的页面**上参与 key：/songs/（列表，含 ?q= 命中曲名）、
+    // /songs/<id>/（详情）、/songs/frag（片段）、/recent/（编辑留痕）。
+    // / 与 /jubility/ 不吃覆盖层也不吃 recent_changes，拼进去只会让每次后台保存
+    // 白废它们（jubility 是全站最贵的一页，更不该白废）。
     // 用 &r= 而不是 #r=：Cache API 的 key 是整串 URL，fragment 在部分实现里会被
     // 规范化掉，一丢就是静默失效；& 落在路径里一定会保留。
-    const revSuffix = /^\/songs(\/|$)/.test(url.pathname)
+    const revSuffix = /^\/(songs|recent)(\/|$)/.test(url.pathname)
       ? '&r=' + (await readSongRev(db))
       : '';
     const freshKey = new Request(url.origin + CACHE_PREFIX + cachePath + revSuffix, { method: 'GET' });
