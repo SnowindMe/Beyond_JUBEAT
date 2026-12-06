@@ -1633,6 +1633,157 @@ html[data-view="list"] .sc-ph-badges {
     padding-top: 0;
     border-top: 0;
 }
+/* 收录日期卡（/songs/[songId]/ 左栏 .sd-side，2026-12-06 主人「歌曲详情页左边可以做个
+   "收录日期卡"/每列依次为服务器/收录日期/移除日期/获取方式/固定两行」）。
+   一、为什么是表格：四列各有行列意义，th scope 能让读屏念出「日服 收录日期」；
+       换成 div 网格，每格就只剩一个裸日期。
+   二、宽度的现实：左栏在 .sd-gauge 左列，窄的时候只有 150px，而 10 位日期 alone
+       就要 ~60px。所以 table-layout: fixed 写死百分比列宽，宁可让日期压字号也不许溢出；
+       获取方式是四字徽章（最长「付费兑换」），给 26% 分够它。
+   三、未收录行：不删行（主人要「固定两行」），整行压灰、服务器徽章转灰描边、
+       其余三格显 --。已收录行的空值也用 --，但保持正常字色——「这格没有」与
+       「这服没有」两种灰要分得开，否则一行全灰看不出是没收录还是没数据。 */
+.sd-rec {
+    min-width: 0;
+    /* 列宽是定值（见 .sd-rec-t 注释），窄到放不下时横向滚动而不是把日期切掉 */
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.sd-rec-h {
+    margin: 0 0 8px;
+    font-family: var(--font-data);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    color: var(--ink3);
+    line-height: 1.2;
+}
+/* 字体（2026-12-06 主人「字体跟详情页统一」）：详情页正文是系统默认字体，
+   只有数值才走 --font-data（见下方 .sd-rec-d）。表级原来挂 font-data，
+   把表头「服务器/收录日期」这些中文也变成等宽体，跟旁边 .sd-meta 的正文脱节。 */
+.sd-rec-t {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+}
+.sd-rec-t th,
+.sd-rec-t td {
+    padding: 5px 0;
+    text-align: left;
+    vertical-align: middle;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* 列宽：服务器 48 / 收录 58 / 移除 58 / 获取方式 56（px，不是百分比）。
+   为什么放弃百分比（2026-12-06）：左栏从 150px 到 420px 都会被 .sd-gauge 的网格
+   压得忽宽忽窄，百分比于是窄屏 33px、宽屏 100px——33px 时 10 位日期必被省略号切掉。
+   定宽后列宽与容器无关，全部由实测文字宽度 + 内边距给出（2026-12-06 浏览器实测）：
+   日期「2025-12-27」在 10.5px 等宽下 55.8px → 58；服务器徽章（图标 11 + 两字母
+   14 + gap 4 + padding 14 + 边 2）实际渲染 39/41 → 48；获取方式最长「付费兑换」
+   42.4px + padding 10 + 边 2 → 56。总和 220，比第一版的 260 省掉 40。
+   表格仍是 width:100%，宽屏多出来的空间由固定布局按比例摊回四列，不浪费。 */
+.sd-rec-t thead th {
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--ink3);
+    padding-bottom: 6px;
+}
+.sd-rec-t thead th:first-child,
+.sd-rec-t tbody th:first-child { width: 48px; }
+.sd-rec-t thead th:nth-child(2),
+.sd-rec-t thead th:nth-child(3) { width: 58px; }
+.sd-rec-t thead th:nth-child(4) { width: 56px; }
+/* 行间细线只画在行与行之间，不画首行上沿（标题已经把它分开） */
+.sd-rec-t tbody tr + tr th,
+.sd-rec-t tbody tr + tr td {
+    border-top: 1px solid var(--edge);
+}
+/* 服务器徽章（2026-12-06 主人「可以使用服务器图标+JP、CN表示」「已收录的不用主题色填充」）：
+   一、图标 + 两字母，与列表页服务器卡（server-card.css 的 .sc-tag-n）同一套语言。
+      中文全称放进 title，读屏另有 .sd-rec-sr 播报，视觉上不再占四个字的宽度。
+   二、「收录与否」只靠字色与线型区分——已收录是实线 + 正常字色，未收录是虚线 + 灰，
+      不再铺主题色。底色一铺，四种世代色在窄栏里各唱各的，比信息本身还抢眼。 */
+.sd-rec-b {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--ink3);
+    border: 1px solid var(--edge2);
+}
+.sd-rec-b b {
+    font-weight: 800;
+    font-family: var(--font-data);
+    letter-spacing: 0.02em;
+}
+/* 图标：两片服务器架，与 .sc-tag-ico（server-card.css:161）同一画法，
+   细描边走 currentColor 随徽章的灰/正常字色变。 */
+.sd-rec-ico {
+    width: 11px;
+    height: 11px;
+    flex: none;
+    margin-top: -1px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+}
+/* 中文全称只给读屏，视觉隐藏但保留可访问性 */
+.sd-rec-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+.sd-rec-b.is-on {
+    color: var(--ink);
+    border-color: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+/* 日期是数值，走数据字体才对得齐 */
+.sd-rec-d {
+    font-family: var(--font-data);
+    font-variant-numeric: tabular-nums;
+    font-size: 10.5px;
+    letter-spacing: 0.01em;
+    color: var(--ink2);
+}
+/* 获取方式也是徽章，但比服务器徽章轻：它描述「怎么来的」，不该抢服务器那一列 */
+.sd-rec-ob {
+    display: inline-flex;
+    align-items: center;
+    height: 19px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--ink2);
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+/* 未收录整行：压灰 + 斜线底纹（斜纹一眼就能扫出「这行不算数」，纯灰字常常看不出） */
+.sd-rec-t tr.is-off td,
+.sd-rec-t tr.is-off th {
+    color: var(--ink3);
+}
+.sd-rec-t tr.is-off .sd-rec-d {
+    color: var(--ink3);
+    opacity: .8;
+}
+.sd-rec-t tr.is-off .sd-rec-b {
+    border-style: dashed;
+    border-color: var(--edge);
+    color: var(--ink3);
+    opacity: .85;
+}
+
 .sd-meta > div {
     min-width: 0;
 }
@@ -2430,6 +2581,26 @@ html[data-bgm="playing"] .sd-disc-spin {
     /* 【2026-11-21】左右两栏的横向气口也收一档：26-60 → 22-48，左栏不再被推到边上。 */
     gap: 0 clamp(22px, 3.2vw, 48px);
     align-items: start;
+}
+/* 【2026-12-06 左栏下限抬到 208：收录日期卡要四列】
+   左栏本来只放两三个字的附注，150 的下限够用；现在多了四列日期表
+   （定宽合计 260，见 .sd-rec-t 注释），150 时一屏只看得见两列多，必须横滚。
+   抬到 208 后表格只溢 52px，四列基本一次读完，横滚变成兜底而不是常态。
+   为什么能抬：这一档（701–900）气口 22-48 + 右栏 560 封顶，768 实测
+   内容区 701、右栏 480，左栏拿 208 后右栏仍有 440+，读数区不缺宽度。
+   为什么抬 208 而不是 260：208 = 桌面左栏的原生宽度（--sd-aside-w），
+   再往上窄屏左栏会比桌面还宽，反而不像同一次排版。 */
+@media (min-width: 701px) and (max-width: 900px) {
+    .sd-gauge {
+        grid-template-columns: minmax(220px, 1fr) minmax(0, 560px);
+    }
+    /* 表格总宽 220 正好等于这里的左栏下限，不再横滚；徽章字符距与内边距再收一点，
+       给 220 留出余量（多出来的空间不会浪费，表格 width:100% 会摊回四列）。 */
+    .sd-rec-b,
+    .sd-rec-ob {
+        letter-spacing: 0;
+        padding: 0 5px;
+    }
 }
 /* 右栏：三档行 + 标签。单列，行与行之间靠 .sd-lrow + .sd-lrow 的细线收口。 */
 .sd-read {
@@ -5146,6 +5317,76 @@ html.sc-js .sc-panel[hidden] {
     border-color: var(--acc);
     background-color: color-mix(in srgb, var(--acc) 8%, transparent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 22%, transparent);
+}
+
+
+/* 后台编辑页的收录日期卡区块（/admin/songs/[songId]/）。
+   fieldset 自带边框与内边距，这里改成与页面同调的底板：
+   它和长押谱一样是「一条事实 + 若干取值」，但四格必须显式分组，
+   否则只靠 label 文字区分日服/国服，扫读会串行。
+   两列网格在窄屏落成单列——标签「日服移除日」比半屏还宽。 */
+.ae-rec {
+    margin: 0 0 18px;
+    padding: 14px 16px 4px;
+    border: 1px solid var(--edge2);
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--ink) 2%, transparent);
+}
+.ae-rec legend {
+    padding: 0 6px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--ink2);
+}
+.ae-rec-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 14px;
+}
+@media (max-width: 720px) {
+    .ae-rec-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+/* 提示行与四格之间留一道气口，否则第一行 label 会贴上来 */
+.ae-rechint {
+    margin: 0 0 12px;
+}
+/* 区块里的 select 沿用长押谱那套外观（见上面 .ae-hold 的说明）：
+   原生下拉箭头在深浅主题下都按系统画，不覆盖就会露出浏览器默认件。 */
+.ae-form .ae-rec select {
+    font: inherit;
+    font-size: 16px;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+    border: 1px solid var(--edge2);
+    border-radius: var(--r-md);
+    padding: 11px 13px;
+    width: 100%;
+    appearance: none;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+        linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: calc(100% - 18px) calc(50% + 1px), calc(100% - 13px) calc(50% + 1px);
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    transition: border-color 0.18s, background-color 0.18s, box-shadow 0.18s;
+}
+.ae-form .ae-rec select:focus {
+    outline: none;
+    border-color: var(--acc);
+    background-color: color-mix(in srgb, var(--acc) 8%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 22%, transparent);
+}
+/* 日期框在部分浏览器里用不着等宽字体，统一回继承字号，
+   并让日历图标跟着文字色（::-webkit-calendar-picker-indicator 默认是深色） */
+.ae-form .ae-rec input[type="date"] {
+    font: inherit;
+    font-size: 16px;
+}
+.ae-form .ae-rec input[type="date"]::-webkit-calendar-picker-indicator {
+    opacity: .6;
+    cursor: pointer;
 }
 
 

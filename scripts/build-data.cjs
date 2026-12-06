@@ -40,7 +40,7 @@ const db = new DatabaseSync(DB, { readOnly: true });
 const rows = db.prepare(`
   SELECT song_id, title, artist, bpm, gen_name, server_jp, server_cn, category,
          bsc, adv, ext, alt, cover, added_at_jp, added_at_cn, unlock_note, id_kind, limited_until,
-         has_hold, notecounts, holds
+         has_hold, notecounts, holds, removed_at_jp, removed_at_cn, obtain_jp, obtain_cn
   FROM songs_eff ORDER BY gen_name, ext DESC
 `).all();
 db.close();
@@ -74,6 +74,10 @@ const pick = (s) => ({
   cover: coverName(s.song_id, s.cover), o: s.gen_name,
   // 【2026-11-16 拆列】两服日期各存各的，短键 dJp / dCn（与 d 一样只给展示与排序用）。
   dJp: s.added_at_jp || null, dCn: s.added_at_cn || null,
+  // 【2026-12-06】列表卡片暂时不显示移除日/获取方式，但一并带上：Song 类型里它们是必填，
+  // 少给会在 TS 侧报缺字段；体积也只有每项几十字节。
+  rJp: s.removed_at_jp || null, rCn: s.removed_at_cn || null,
+  oJp: s.obtain_jp || null, oCn: s.obtain_cn || null,
   srv: srvOf(s), cat: s.category, alt: s.alt ? 1 : 0,
 });
 
@@ -85,6 +89,10 @@ const SONGS = rows.map((s) => ({
   cover: coverName(s.song_id, s.cover), dJp: s.added_at_jp || null, dCn: s.added_at_cn || null, bpm: s.bpm || null,
   gen: s.gen_name, jp: !!s.server_jp, cn: !!s.server_cn, cat: s.category, alt: s.alt ? 1 : 0,
   unlock: s.unlock_note || null, kind: s.id_kind,
+  // 【2026-12-06 收录日期卡】两服的移除日 / 获取方式，短键 rJp / rCn / oJp / oCn。
+  // 有键无名：与 t/a/bpm/lv 一样只为省体积（1241 行 ×4 个键，长名要多几 KB）。
+  rJp: s.removed_at_jp || null, rCn: s.removed_at_cn || null,
+  oJp: s.obtain_jp || null, oCn: s.obtain_cn || null,
   // 【2026-10-28 限时曲】限时结束日 YYYY-MM-DD，NULL = 非限时。
   // 传日期而不是布尔：判定要按「真实今天」算（主人定的口径：区间结束才算限时），
   // 布尔会在数据生成那天焊死。前端拿它和当天日期比。

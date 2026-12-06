@@ -61,6 +61,16 @@ export type Song = {
   notecounts?: Record<string, number> | null;
   /** 各难度长押数，形状同 notecounts。 */
   holds?: Record<string, number> | null;
+  /**
+   * 【2026-12-06 收录日期卡】两服的移除日与获取方式，各自独立、null = 没有。
+   * 移除日只记「已移出该服」；获取方式是枚举（直接游玩 / 解禁 / 活动 / 付费兑换）。
+   * **收没收录看 jp / cn 布尔**，别用 rJp / rCn / oJp / oCn 反推——
+   * 没收录的曲同样可能被填过获取方式（比如上架前就登记），两处各说各话。
+   */
+  rJp: string | null;
+  rCn: string | null;
+  oJp: string | null;
+  oCn: string | null;
 };
 
 /** 资源路径。带内容版本的查询串由 cacheKey 拼，别在别处硬编码。 */

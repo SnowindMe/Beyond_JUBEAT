@@ -42,7 +42,17 @@ CREATE TABLE songs (
   -- 【2026-10-28 主人要求「显示限时曲」】限时曲的结束日（YYYY-MM-DD）；NULL = 非限时。
   -- 只存日期、不存布尔：判定要按**真实今天**算（主人定的口径是「区间结束才算限时」），
   -- 存布尔会在数据生成那天就焊死，之后永远不变。前端拿它和当天日期比。
-  limited_until TEXT
+  limited_until TEXT,
+  -- 【2026-12-06 主人「歌曲详情页左边可以做个收录日期卡」】两服的移除日与获取方式。
+  -- 与 added_at_* 一样按服分列：一首曲可能在日服下架、在国服还在，合一列就分不清是哪服。
+  -- removed_at_* 只记「已移出该服」的日期；NULL = 没移除（或未收录）。
+  -- 【为什么不用布尔「已下架」】和 limited_until 同理：日期才是事实，布尔会把状态焊死在写库那天。
+  -- obtain_* 是枚举文本（见下面 CHECK），NULL = 该服未收录。
+  -- **不要拿 obtain 反推「收没收录」**：那是 server_jp / server_cn 的职责，两处各说各话会打架。
+  removed_at_jp TEXT,                    -- 日服移除日 YYYY-MM-DD；NULL = 未移除
+  removed_at_cn TEXT,                    -- 国服移除日 YYYY-MM-DD；NULL = 未移除
+  obtain_jp   TEXT CHECK (obtain_jp IN ('直接游玩','解禁','活动','付费兑换')),
+  obtain_cn   TEXT CHECK (obtain_cn IN ('直接游玩','解禁','活动','付费兑换'))
 );
 CREATE INDEX idx_songs_jp_gen  ON songs(server_jp, gen_name);
 CREATE INDEX idx_songs_cn_cat  ON songs(server_cn, category);
@@ -178,7 +188,17 @@ SELECT
   -- 长押三态：1 / 0 / NULL 三值都要能覆盖，CAST 保证取回整数而不是 JSON 数字
   CASE WHEN json_type(o.patch, '$.has_hold') IS NULL THEN s.has_hold
        WHEN json_type(o.patch, '$.has_hold') = 'null' THEN NULL
-       ELSE CAST(json_extract(o.patch, '$.has_hold') AS INTEGER) END AS has_hold
+       ELSE CAST(json_extract(o.patch, '$.has_hold') AS INTEGER) END AS has_hold,
+  -- 【2026-12-06 收录日期卡】移除日与获取方式一律走可覆盖（后台要能补、能清）。
+  -- 与 added_at_* 不同：那两个是上游源数据、只在数据管线里改，所以上面直接透传。
+  CASE WHEN json_type(o.patch, '$.removed_at_jp') IS NULL THEN s.removed_at_jp
+       ELSE json_extract(o.patch, '$.removed_at_jp') END AS removed_at_jp,
+  CASE WHEN json_type(o.patch, '$.removed_at_cn') IS NULL THEN s.removed_at_cn
+       ELSE json_extract(o.patch, '$.removed_at_cn') END AS removed_at_cn,
+  CASE WHEN json_type(o.patch, '$.obtain_jp') IS NULL THEN s.obtain_jp
+       ELSE json_extract(o.patch, '$.obtain_jp') END AS obtain_jp,
+  CASE WHEN json_type(o.patch, '$.obtain_cn') IS NULL THEN s.obtain_cn
+       ELSE json_extract(o.patch, '$.obtain_cn') END AS obtain_cn
 FROM songs s
 LEFT JOIN song_overrides o ON o.song_id = s.song_id AND json_valid(o.patch);
 -- ---------------------------------------------------------------------------

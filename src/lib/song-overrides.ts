@@ -24,9 +24,20 @@ export type SongPatch = Partial<{
   cover: string | null;
   unlock_note: string | null;
   has_hold: number | null;
+  /** 【2026-12-06 收录日期卡】两服的移除日与获取方式 */
+  removed_at_jp: string | null;
+  removed_at_cn: string | null;
+  obtain_jp: string | null;
+  obtain_cn: string | null;
 }>;
 
-const TEXT_COLS = ['title', 'artist', 'bpm', 'cover', 'unlock_note'] as const;
+const TEXT_COLS = [
+  'title', 'artist', 'bpm', 'cover', 'unlock_note',
+  // 收录日期卡的四列：一律当文本走同一套「字符串或 null」校验。
+  // 日期/枚举的**形状**由后台表单守卫（song-admin.ts 的 parseDate / parseObtain），
+  // 这里只防「存进来一个数字/对象」这种把页面渲染炸掉的情况。
+  'removed_at_jp', 'removed_at_cn', 'obtain_jp', 'obtain_cn',
+] as const;
 const NUM_COLS = ['bsc', 'adv', 'ext'] as const;
 
 /** 可覆盖列白名单，给校验与测试共用 */
@@ -101,6 +112,18 @@ export function applyPatch(song: Song, patch: SongPatch): Song {
         break;
       case 'has_hold':
         next.hasHold = patch.has_hold as 0 | 1 | null;
+        break;
+      case 'removed_at_jp':
+        next.rJp = patch.removed_at_jp as string | null;
+        break;
+      case 'removed_at_cn':
+        next.rCn = patch.removed_at_cn as string | null;
+        break;
+      case 'obtain_jp':
+        next.oJp = patch.obtain_jp as string | null;
+        break;
+      case 'obtain_cn':
+        next.oCn = patch.obtain_cn as string | null;
         break;
       case 'bsc':
       case 'adv':

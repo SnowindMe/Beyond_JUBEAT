@@ -99,6 +99,12 @@ const base = {
   unlock: '日服解禁池 #3',
   cover: 'id71588407.webp',
   has_hold: '1',
+  // 【2026-12-06 收录日期卡】四格一直是空：基表这里也是 NULL，两边相等 = 没有差异，
+  // 「只存被改过的列」那些断言不受影响。要测它们时用 {...base, ...} 单独给值。
+  removed_jp: '',
+  removed_cn: '',
+  obtain_jp: '',
+  obtain_cn: '',
 };
 
 const run = (opts) =>
@@ -225,7 +231,9 @@ const resetSong = () => {
   db.prepare('DELETE FROM song_overrides WHERE song_id = ?').run('80001015');
   db.prepare(
     `UPDATE songs SET title = ?, artist = ?, bpm = ?, bsc = ?, adv = ?, ext = ?,
-       unlock_note = ?, cover = ?, has_hold = 1 WHERE song_id = ?`
+       unlock_note = ?, cover = ?, has_hold = 1,
+       removed_at_jp = NULL, removed_at_cn = NULL, obtain_jp = NULL, obtain_cn = NULL
+     WHERE song_id = ?`
   ).run(base.title, base.artist, base.bpm, 3, 7, 10, base.unlock, base.cover, '80001015');
 };
 {
@@ -327,6 +335,80 @@ console.log('[长押谱三态]');
   ok('改前改后带得出三态文案', /长押谱：未知/.test(String(rows[0]?.before_text ?? '')), String(rows[0]?.before_text));
   ok('改后文案是「是」', /长押谱：是/.test(String(rows[0]?.after_text ?? '')), String(rows[0]?.after_text));
   setHold(1);
+}
+
+// ---------- 4d. 收录日期卡四列（2026-12-06 主人「歌曲详情页左边可以做个收录日期卡」） ----------
+console.log('[收录日期卡]');
+{
+  const owner = { id: 'u3', name: '站长', role: 'owner' };
+  // 每条坏值用例前都回到「四格全空」的确定起点：只在第一轮清一次的话，
+  // 后面几条的「库没被写脏」会一直看着上一轮留下的值，永远判不准。
+  const recOf = () =>
+    db.prepare('SELECT removed_at_jp, removed_at_cn, obtain_jp, obtain_cn FROM songs_eff WHERE song_id = ?')
+      .get('80001015');
+  const patchOfRec = () =>
+    JSON.parse(db.prepare('SELECT patch FROM song_overrides WHERE song_id = ?').get('80001015')?.patch ?? 'null');
+
+  resetSong();
+
+  // ① 正常写入：两服各填一格，值要原样穿过视图
+  await run({
+    user: owner,
+    form: { ...base, removed_jp: '2026-03-01', obtain_cn: '付费兑换' },
+  });
+  let row = recOf();
+  ok('移除日按 YYYY-MM-DD 落库', row.removed_at_jp === '2026-03-01', JSON.stringify(row));
+  ok('获取方式按枚举原词落库', row.obtain_cn === '付费兑换', JSON.stringify(row));
+  // 另一服没填的必须仍是 NULL，不能被写成空串
+  ok('没填的那两格仍是 NULL', row.removed_at_cn === null && row.obtain_jp === null, JSON.stringify(row));
+
+  // ② 四格能够被清空：清空 = 回落到基表值（这里是 NULL），覆盖行整个删掉，
+  //    视图跟着回落到 NULL。清空与「没填过」在页面上是同一件事，库里也不该留下空 patch。
+  await run({ user: owner, form: base });
+  const clearedRow = recOf();
+  const clearedPatch = patchOfRec();
+  ok('四格清空后视图回落到 NULL',
+    clearedRow.removed_at_jp === null && clearedRow.obtain_cn === null, JSON.stringify(clearedRow));
+  ok('四格清空后覆盖行被删（不留空 patch）',
+    db.prepare('SELECT 1 FROM song_overrides WHERE song_id = ?').get('80001015') === undefined,
+    JSON.stringify(clearedPatch));
+
+  // ③ 坏值一律拦下，且**不写库**（写了一半再报错比直接拒更糟）
+  const badRec = [
+    ['日期格式 2026/12/6', { removed_jp: '2026/12/6' }, 'bad-date'],
+    ['日期是空的月日 2026-02-30', { removed_cn: '2026-02-30' }, 'bad-date'],
+    ['日期缺位 2026-1-1', { removed_jp: '2026-1-1' }, 'bad-date'],
+    ['获取方式不在枚举里', { obtain_jp: '抽卡' }, 'bad-obtain'],
+  ];
+  for (const [name, patch, code] of badRec) {
+    resetSong();
+    const res = await run({ user: owner, form: { ...base, ...patch } });
+    ok(name + ' → ' + code, (res.location ?? '').includes('e=' + code), res.location);
+    const after = recOf();
+    ok(name + ' → 库没被写脏',
+      after.removed_at_jp === null && after.removed_at_cn === null && after.obtain_jp === null,
+      JSON.stringify(after));
+  }
+
+  // ④ 边界：闰日要收（2026-02-30 被拒不代表 02-29 也该被拒）
+  await run({ user: owner, form: { ...base, removed_jp: '2028-02-29' } });
+  ok('闰日 2028-02-29 可写入', recOf().removed_at_jp === '2028-02-29', JSON.stringify(recOf()));
+
+  // ⑤ 四个枚举值全都要收（CHECK 与 parseObtain 用的是同一份清单，漏一个会被库先挡）
+  for (const way of ['直接游玩', '解禁', '活动', '付费兑换']) {
+    const res = await run({ user: owner, form: { ...base, obtain_jp: way } });
+    ok('获取方式「' + way + '」可写入',
+      (res.location ?? '').includes('ok=saved') && recOf().obtain_jp === way, res.location);
+  }
+
+  // ⑥ 改动要进最近更改，摘要里是中文标签而不是列名
+  const last = db.prepare('SELECT summary, before_text, after_text FROM recent_changes ORDER BY change_id DESC').get();
+  ok('收录格改动写进最近更改', /日服获取方式/.test(String(last?.summary ?? '')), String(last?.summary));
+  ok('改前改后都带得出来',
+    /日服获取方式：/.test(String(last?.before_text ?? '')) && /日服获取方式：/.test(String(last?.after_text ?? '')),
+    String(last?.before_text) + ' | ' + String(last?.after_text));
+
+  resetSong();
 }
 
 // ---------- 4c. 覆盖层语义 ----------

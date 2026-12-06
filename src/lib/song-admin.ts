@@ -25,6 +25,15 @@ export type SongEditFields = {
    * 未知与 0 不是一回事（db/schema.sql:30：不要用 0 冒充未知）。
    */
   hasHold: number | null;
+  /**
+   * 【2026-12-06 收录日期卡】两服的移除日与获取方式。
+   * 日期是 'YYYY-MM-DD' 或 NULL；获取方式是 OBTAIN_WAYS 里的词或 NULL。
+   * 空串一律落成 NULL——表单清空就是「没有这项」，不该存进去一个空字符串。
+   */
+  removedJp: string | null;
+  removedCn: string | null;
+  obtainJp: string | null;
+  obtainCn: string | null;
 };
 
 /**
@@ -43,6 +52,13 @@ export const LIMITS = {
 /** 定数上限（jubeat 定数刻度 0–11） */
 export const DIFF_MAX = 11;
 
+/**
+ * 获取方式枚举（唯一定义在 src/lib/obtain.ts）。本文件要被 Node 直接 import 跑 CI，
+ * 而 song-data.ts 会拖进 JSON 导入，所以枚举单独成一个纯模块、两边共用。
+ */
+import { OBTAIN_WAYS } from './obtain.ts';
+export { OBTAIN_WAYS };
+
 export const FIELD_LABELS: Record<Exclude<keyof SongEditFields, 'id'>, string> = {
   title: '曲名',
   artist: '艺人',
@@ -53,6 +69,10 @@ export const FIELD_LABELS: Record<Exclude<keyof SongEditFields, 'id'>, string> =
   unlock: '解禁注',
   cover: '曲绘文件名',
   hasHold: '长押谱',
+  removedJp: '日服移除日',
+  removedCn: '国服移除日',
+  obtainJp: '日服获取方式',
+  obtainCn: '国服获取方式',
 };
 
 // ---------- 校验 ----------
@@ -108,6 +128,30 @@ export function parseHasHold(
   return { ok: false };
 }
 
+/**
+ * 日期：空 = NULL；否则必须是真实的 YYYY-MM-DD。
+ *
+ * 为什么要在这里挡 MAU：库里 added_at_* 一直按这个格式存，前端拿它直接印、按字符串排序，
+ * 混进 "2026/12/6" 或 "2026-13-45" 就是在最下游炸。所以除了形状正则，还把值回解一遍
+ * 确认月日成立（2026-02-30 会被 Date 规范成 3 月，因此要逐段回比）。
+ */
+export function parseDate(raw: string): { ok: true; value: string | null } | { ok: false } {
+  if (raw === '') return { ok: true, value: null };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return { ok: false };
+  const d = new Date(raw + 'T00:00:00Z');
+  if (Number.isNaN(d.getTime())) return { ok: false };
+  // 回比：2026-02-30 → Date 会滚到 03-02，ISO 前缀就对不上
+  if (d.toISOString().slice(0, 10) !== raw) return { ok: false };
+  return { ok: true, value: raw };
+}
+
+/** 获取方式：空 = NULL；否则必须是枚举里的词（列表见 src/lib/obtain.ts） */
+export function parseObtain(raw: string): { ok: true; value: string | null } | { ok: false } {
+  if (raw === '') return { ok: true, value: null };
+  if (!(OBTAIN_WAYS as readonly string[]).includes(raw)) return { ok: false };
+  return { ok: true, value: raw };
+}
+
 export type ParseFormResult =
   | { ok: true; value: SongEditFields }
   | { ok: false; code: string };
@@ -146,6 +190,21 @@ export function parseSongForm(form: FormLike): ParseFormResult {
   const hasHold = parseHasHold(String(form.get('has_hold') ?? '').trim());
   if (!hasHold.ok) return { ok: false, code: 'bad-hold' };
 
+  // 【2026-12-06 收录日期卡】两服各自的移除日与获取方式。
+  // 逐服分别校验、共用错误码：页面上一格只提示一句，四个格子不必各配一套话术。
+  const dates: Record<'removedJp' | 'removedCn', string | null> = { removedJp: null, removedCn: null };
+  for (const [field, key] of [['removedJp', 'removed_jp'], ['removedCn', 'removed_cn']] as const) {
+    const parsed = parseDate(String(form.get(key) ?? '').trim());
+    if (!parsed.ok) return { ok: false, code: 'bad-date' };
+    dates[field] = parsed.value;
+  }
+  const obtains: Record<'obtainJp' | 'obtainCn', string | null> = { obtainJp: null, obtainCn: null };
+  for (const [field, key] of [['obtainJp', 'obtain_jp'], ['obtainCn', 'obtain_cn']] as const) {
+    const parsed = parseObtain(String(form.get(key) ?? '').trim());
+    if (!parsed.ok) return { ok: false, code: 'bad-obtain' };
+    obtains[field] = parsed.value;
+  }
+
   return {
     ok: true,
     value: {
@@ -159,6 +218,10 @@ export function parseSongForm(form: FormLike): ParseFormResult {
       unlock: unlock.value || null,
       cover: cover.value,
       hasHold: hasHold.value,
+      removedJp: dates.removedJp,
+      removedCn: dates.removedCn,
+      obtainJp: obtains.obtainJp,
+      obtainCn: obtains.obtainCn,
     },
   };
 }
@@ -195,6 +258,12 @@ export function diffSong(before: SongEditFields, after: SongEditFields): FieldDi
   // 长押三态按「是 / 否 / 未知」比，相对 hard 比：null 与 0 必须算不同，
   // 否则「确认没有长押」改成「还不知道」时不会落库。
   push('hasHold', hasHoldOf(before.hasHold), hasHoldOf(after.hasHold));
+  // 移除日与获取方式都按纯文本比（null 与空串在 textOf 里已经归一成「—」）。
+  // 日期不需要特判：既已在校验阶段统一成 YYYY-MM-DD，同一日期只有一种写法。
+  push('removedJp', textOf(before.removedJp), textOf(after.removedJp));
+  push('removedCn', textOf(before.removedCn), textOf(after.removedCn));
+  push('obtainJp', textOf(before.obtainJp), textOf(after.obtainJp));
+  push('obtainCn', textOf(before.obtainCn), textOf(after.obtainCn));
   return out;
 }
 
@@ -339,7 +408,8 @@ export function buildSongListQuery(input: SongListInput): {
 
 /** 编辑页读单行：直接读原始列（不经 lib/db.ts 的 60s 缓存，改完马上回看要是新值） */
 export const SQL_EDIT_ROW = `SELECT song_id, title, artist, bpm, gen_name, server_jp, server_cn, category,
-            bsc, adv, ext, alt, has_hold, cover, added_at_jp, added_at_cn, unlock_note, id_kind
+            bsc, adv, ext, alt, has_hold, cover, added_at_jp, added_at_cn, unlock_note, id_kind,
+            removed_at_jp, removed_at_cn, obtain_jp, obtain_cn
        FROM songs_eff WHERE song_id = ?`;
 
 /**
@@ -351,7 +421,7 @@ export const SQL_EDIT_ROW = `SELECT song_id, title, artist, bpm, gen_name, serve
  */
 export const SQL_UPDATE = `UPDATE songs
    SET title = ?, artist = ?, bpm = ?, bsc = ?, adv = ?, ext = ?, unlock_note = ?, cover = ?,
-       has_hold = ?
+       has_hold = ?, removed_at_jp = ?, removed_at_cn = ?, obtain_jp = ?, obtain_cn = ?
  WHERE song_id = ?`;
 
 
@@ -360,6 +430,9 @@ export const SQL_UPDATE = `UPDATE songs
 /** 可覆盖的列名（= songs 表列名，也是 song_overrides.patch 的键） */
 export const PATCH_COLS = [
   'title', 'artist', 'bpm', 'bsc', 'adv', 'ext', 'unlock_note', 'cover', 'has_hold',
+  // 【2026-12-06 收录日期卡】四列都必须可覆盖：上游数据里根本没有「移除日」与「获取方式」，
+  // 这两个事实只能靠人在后台补，不走数据管线。
+  'removed_at_jp', 'removed_at_cn', 'obtain_jp', 'obtain_cn',
 ] as const;
 export type PatchCol = (typeof PATCH_COLS)[number];
 export type SongPatch = Partial<Record<PatchCol, string | number | null>>;
@@ -376,6 +449,10 @@ export type BaseRow = {
   unlock_note: string | null;
   cover: string | null;
   has_hold: number | null;
+  removed_at_jp: string | null;
+  removed_at_cn: string | null;
+  obtain_jp: string | null;
+  obtain_cn: string | null;
 };
 
 /**
@@ -406,11 +483,16 @@ export function buildPatch(base: BaseRow, next: SongEditFields): SongPatch {
   put('unlock_note', base.unlock_note, next.unlock);
   put('cover', base.cover, next.cover);
   put('has_hold', base.has_hold, next.hasHold);
+  put('removed_at_jp', base.removed_at_jp, next.removedJp);
+  put('removed_at_cn', base.removed_at_cn, next.removedCn);
+  put('obtain_jp', base.obtain_jp, next.obtainJp);
+  put('obtain_cn', base.obtain_cn, next.obtainCn);
   return out;
 }
 
 /** 覆盖前读基表原值：只取可覆盖列，用来算 patch（也用来拼 before 文案） */
 export const SQL_BASE_ROW = `SELECT song_id, title, artist, bpm, bsc, adv, ext, unlock_note, cover, has_hold
+              , removed_at_jp, removed_at_cn, obtain_jp, obtain_cn
        FROM songs WHERE song_id = ?`;
 
 export const SQL_OVERRIDE_UPSERT = `INSERT INTO song_overrides (song_id, patch, updated_at, updated_by)

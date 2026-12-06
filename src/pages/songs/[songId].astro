@@ -370,15 +370,10 @@ const chartOf = (key: 'bsc' | 'adv' | 'ext') => {
 // 【2026-10-29】songId / 世代 / 分区 三项已挪到曲名上方的徽章行，
 // 这里不再重复——同一份信息出现两处，读起来像两个不同字段。
 type Meta = { k: string; v: string; mono?: boolean };
+// 【2026-12-06 收录日期卡】服务器 / 两服上线已由左栏卡片承担（同一份信息不出两处），
+// 背签只剩解禁与占位 id 备注。BPM 早在 2026-10-31 就由播放条徽章接管了。
 const metaFoot: Meta[] = song
   ? [
-      { k: '服务器', v: servers },
-      // 【2026-10-31 主人「把如图的 BPM 给去掉」】BPM 已由播放条左上角的徽章承担，
-      // 底部背签不再重复同一个字段（他此前也有「同一份信息别出现两处」的口径）。
-      // 【2026-11-16 拆列】两服日期分开显示：有哪服的日期就显示哪条，不合并成一个「上线」。
-      // 双服曲的两条日期常常不同（国服是上架、日服是首登），合成一格会读成同一个时间点。
-      ...(song.dJp ? [{ k: '日服上线', v: song.dJp, mono: true }] : []),
-      ...(song.dCn ? [{ k: '国服上线', v: song.dCn, mono: true }] : []),
       ...(song.unlock ? [{ k: '解禁', v: song.unlock }] : []),
       ...(song.kind === 'synthetic' ? [{ k: '备注', v: '官方 songId 暂缺，此处为占位 id' }] : []),
     ].filter((m) => m.v)
@@ -555,6 +550,55 @@ const metaFoot: Meta[] = song
               背签 dl 是 .sd-body 的 grid-area:foot 行，排在 gauge 之后、横跨整宽。
               别名进读数区顶部：它是「这首还叫什么」，与难度读数同一栏才读得顺。 */}
           <div class="sd-side">
+          {/* 【2026-12-06 主人「歌曲详情页左边可以做个"收录日期卡"/每列依次为服务器/收录日期/
+              移除日期/获取方式/固定两行，一个日服行一个国服行」】
+              三件事按他的原话落：①列序就是 服务器→收录→移除→获取方式；
+              ②永远两行，日服在上、国服在下（没收录的行不删，只把徽章压灰、其余三格显 --）；
+              ③服务器列是徽章，不是文字。
+
+              为什么用真 <table> 而不是 grid：这是一张有行列意义的表，th scope 能让读屏
+              念出「日服 收录日期」这种完整组合；换成 div 网格，每格只剩「2025-12-27」。
+
+              两服的「收录」有现成事实可用：song.jp / song.cn 布尔就是收录与否，
+              日期直接取 dJp / dCn，移除与获取方式取 rJp / rCn / oJp / oCn。
+              注意别用 rJp/oJp 反推收录——没收录的曲也可能被登记过获取方式。 */}
+          <section class="sd-rec" aria-labelledby="sdRecH">
+            <h2 class="sd-rec-h" id="sdRecH">收录日期</h2>
+            <table class="sd-rec-t">
+              <thead>
+                <tr>
+                  <th scope="col">服务器</th>
+                  <th scope="col">收录</th>
+                  <th scope="col">移除</th>
+                  <th scope="col">获取方式</th>
+                </tr>
+              </thead>
+              <tbody>
+                {([
+                  { key: 'jp', code: 'JP', full: 'Server · JP（日服）', on: song.jp, added: song.dJp ?? null, removed: song.rJp ?? null, obtain: song.oJp ?? null },
+                  { key: 'cn', code: 'CN', full: 'Server · CN（国服）', on: song.cn, added: song.dCn ?? null, removed: song.rCn ?? null, obtain: song.oCn ?? null },
+                ] as const).map((row) => (
+                  <tr class={row.on ? undefined : 'is-off'} data-srv={row.key}>
+                    <th scope="row">
+                      {/* 【2026-12-06 主人「服务器的日服/国服徽章可以使用服务器图标+JP/CN表示」】——
+                          与列表页的服务器卡同一套语言：左边服务器图标、右边两字母，全称放 title。
+                          这样服务器列不必再挤「日服/国服」四个字，窄栏里也就不必为了它压整列。 */}
+                      <span class:list={['sd-rec-b', row.on && 'is-on']} title={row.full}>
+                        <svg class="sd-rec-ico" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><rect x="2" y="2.5" width="12" height="5" rx="1.2"/><rect x="2" y="8.5" width="12" height="5" rx="1.2"/><circle cx="4.6" cy="5" r=".85" fill="currentColor" stroke="none"/><circle cx="4.6" cy="11" r=".85" fill="currentColor" stroke="none"/></svg>
+                        <span class="sd-rec-sr">{row.code === 'JP' ? '日服' : '国服'}</span>
+                        <b>{row.code}</b>
+                      </span>
+                    </th>
+                    {/* 没收录：三格一律 --。已收录但缺值也用 --（移除日本来就该多为空） */}
+                    <td class="sd-rec-d">{row.on ? (row.added ?? '--') : '--'}</td>
+                    <td class="sd-rec-d">{row.on ? (row.removed ?? '--') : '--'}</td>
+                    <td>{row.on && row.obtain ? <span class="sd-rec-ob">{row.obtain}</span> : <span class="sd-rec-d">--</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
           {/* 【2026-11-20 主人「把服务器，国服上线这些数据放在 sd-side」】——
               背签数据回到左栏附注槽里，块形态也随之回到竖排清单。
               文件名仍叫「背签」，类名改 .sd-meta：.sd-foot 这个名字让给评论区（见 gauge 之后）。 */}

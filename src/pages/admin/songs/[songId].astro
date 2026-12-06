@@ -12,7 +12,7 @@ import '../../../styles/songs.css';
 import { pageTitle } from '../../../lib/title';
 import { isStaff } from '../../../lib/auth';
 import { env } from 'cloudflare:workers';
-import { SQL_EDIT_ROW, songEditError, LIMITS, DIFF_MAX } from '../../../lib/song-admin';
+import { SQL_EDIT_ROW, songEditError, LIMITS, DIFF_MAX, OBTAIN_WAYS } from '../../../lib/song-admin';
 
 export const prerender = false;
 
@@ -50,6 +50,11 @@ type Row = {
   added_at_cn: string | null;
   unlock_note: string | null;
   id_kind: string | null;
+  /** 【2026-12-06 收录日期卡】两服的移除日与获取方式，NULL = 没有/未知 */
+  removed_at_jp: string | null;
+  removed_at_cn: string | null;
+  obtain_jp: string | null;
+  obtain_cn: string | null;
 };
 
 const db = (env as { beyond_jubeat?: D1Database })?.beyond_jubeat;
@@ -74,6 +79,9 @@ const fmt = (iso: string | null) => (iso ? iso.slice(0, 10) : '—');
 // 否则「没抓到」会被读成「确定没有长押」（db/schema.sql:30）。
 const hasHoldText = (v: number | null) => (v === 1 ? '是' : v === 0 ? '否' : '未知');
 const hasHoldVal = (v: number | null) => (v === 1 ? '1' : v === 0 ? '0' : '');
+// 日期回填：只认库里已有的 YYYY-MM-DD，多的尾巴截掉（与 fmt 同一取法）。
+// 这里不补零也不猜：库里的值就该是这个形状，形状不对时表单会当场拦下来。
+const dateVal = (iso: string | null) => (iso ? iso.slice(0, 10) : '');
 ---
 
 <Layout title={pageTitle(song ? '编辑 · ' + song.title : '曲目编辑')} canonicalPath="" description="维护者曲目编辑。" noindex>
@@ -119,6 +127,12 @@ const hasHoldVal = (v: number | null) => (v === 1 ? '1' : v === 0 ? '0' : '');
             <div><dt>国服上线</dt><dd>{fmt(song.added_at_cn)}</dd></div>
             <div><dt>[ 2 ] 谱面</dt><dd>{song.alt ? '是（标题带 [ 2 ]）' : '否'}</dd></div>
             <div><dt>长押谱</dt><dd>{hasHoldText(song.has_hold)}</dd></div>
+            {/* 移除日与获取方式虽然可编辑，也在这里复述一遍：只读区是「这首曲现在是什么样」的
+                全貌，四格里少两项就得往下滚到表单才对得上。 */}
+            <div><dt>日服移除日</dt><dd>{fmt(song.removed_at_jp)}</dd></div>
+            <div><dt>国服移除日</dt><dd>{fmt(song.removed_at_cn)}</dd></div>
+            <div><dt>日服获取方式</dt><dd>{song.obtain_jp || '—'}</dd></div>
+            <div><dt>国服获取方式</dt><dd>{song.obtain_cn || '—'}</dd></div>
           </dl>
 
           <form class="au-form ae-form" method="post" action="/api/admin/song-update" novalidate>
@@ -170,6 +184,47 @@ const hasHoldVal = (v: number | null) => (v === 1 ? '1' : v === 0 ? '0' : '');
               </select>
               <p class="au-hint">来自 remywiki 的谱面表。不确定就选「未知」，存 NULL——未知写成「否」等于凭空宣称这曲没有长押。</p>
             </div>
+
+            {/* 【2026-12-06 收录日期卡】移除日与获取方式按服分开填。
+                两服各一组，用 fieldset/legend 围起来才读得出「这是哪一服的」——
+                四格平铺时只靠 label 里的「日服/国服」前缀，扫读会串行。
+                日期用 input[type=date]：浏览器自带日历，提交值天然是 YYYY-MM-DD，
+                与库里的列同一个形状；清空即 NULL。 */}
+            <fieldset class="ae-rec">
+              <legend>收录日期卡</legend>
+              <p class="au-hint ae-rechint">
+                这四个值只由人填，数据源里没有。移除日留空 = 该服没移除；获取方式留空 = 还不知道。
+                <strong>收没收录不看这里</strong>，看上面的服务器列。
+              </p>
+              <div class="ae-rec-grid">
+                <div class="au-f">
+                  <label for="ae-rec-jp">日服移除日</label>
+                  <input id="ae-rec-jp" name="removed_jp" type="date" value={dateVal(song.removed_at_jp)} />
+                </div>
+                <div class="au-f">
+                  <label for="ae-obt-jp">日服获取方式</label>
+                  <select id="ae-obt-jp" name="obtain_jp">
+                    <option value="" selected={!song.obtain_jp}>未知</option>
+                    {OBTAIN_WAYS.map((w) => (
+                      <option value={w} selected={song.obtain_jp === w}>{w}</option>
+                    ))}
+                  </select>
+                </div>
+                <div class="au-f">
+                  <label for="ae-rec-cn">国服移除日</label>
+                  <input id="ae-rec-cn" name="removed_cn" type="date" value={dateVal(song.removed_at_cn)} />
+                </div>
+                <div class="au-f">
+                  <label for="ae-obt-cn">国服获取方式</label>
+                  <select id="ae-obt-cn" name="obtain_cn">
+                    <option value="" selected={!song.obtain_cn}>未知</option>
+                    {OBTAIN_WAYS.map((w) => (
+                      <option value={w} selected={song.obtain_cn === w}>{w}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </fieldset>
 
             <div class="au-f">
               <label for="ae-unlock">解禁注</label>

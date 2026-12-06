@@ -51,6 +51,11 @@ export type SongRow = {
   unlock_note: string | null;
   cover: string | null;
   has_hold: number | null;
+  /** 【2026-12-06 收录日期卡】两服的移除日与获取方式 */
+  removed_at_jp: string | null;
+  removed_at_cn: string | null;
+  obtain_jp: string | null;
+  obtain_cn: string | null;
 };
 
 /** 处理结果：路由按 status 直接回；location 是 303 时的跳转目标 */
@@ -142,6 +147,10 @@ export async function handleSongUpdate(input: UpdateInput): Promise<UpdateResult
     unlock: row.unlock_note,
     cover: row.cover,
     hasHold: row.has_hold,
+    removedJp: row.removed_at_jp,
+    removedCn: row.removed_at_cn,
+    obtainJp: row.obtain_jp,
+    obtainCn: row.obtain_cn,
   };
 
   const diffs = diffSong(before, next);
