@@ -43,6 +43,9 @@ Worker 入口是仓库自己的 `src/worker.ts`（2026-11-03 起）。它把 `fe
 **边缘 TTL 走 `CDN-Cache-Control`**（`public, max-age=2592000`）：CF 专给边缘的指令，优先级高于 `Cache-Control` 且不回给浏览器；浏览器侧仍是 7 天，为的是曲目换音源时最多一周自愈。两个值不要改成一样。
 
 > ⚠ **仍缺一条 Cache Rule，而它需要 `cache-settings` 权限**：光有响应头不够，CF 得先被规则允许缓存这个路径（表达式 `starts_with(http.request.uri.path, "/api/audio/")`，action `set_cache_settings`、`cache: true`）。现有 API token 只有 D1 Edit，控制台里手动加一次即可；或给 token 补 `Cache Settings Write` 后按 Rulesets API 的 `http_request_cache_settings` 阶段建。
+> **2026-12-08 线上实测：缺 Cache Rule 不影响本条通路**。Cache Rule 管的是「CF 边缘缓存自己要不要缓存这个响应」，而 BGM 反代用的是 Worker 内的 `caches.default`（第 3 条那层），两者不是同一条路。实测冷曲首请 `x-cache: MISS` + `x-cache-backfill: scheduled`，后台回填后同曲立刻转 `HIT`；40 首随机抽样全部 206。所以上面那条 Cache Rule 的意义收窄为「让 CF 边缘也能缓存一层、少打 Worker」，不是「不加就每次都回上游」。
+
+> 抽样时注意排除 R2 那批曲：它们的规范扩展名是 `.mp3`，拿 `.m4a` 去打会得到 308（不是故障，是第 41 条说的归一）。
 
 **音源预热**（2026-11-18）：详情页在空闲时（requestIdleCallback，兜底 2.5s）发一个 `Range: bytes=0-0` 的请求，指针悬停/聚焦播放键时也会先建 `Audio`（只取文件头）。Worker 拿到 R2 对象后是**整份** tee 进边缘缓存的，所以这一发 1 字节等于把后面的分段请求全变成 HIT，而浏览器只花 1 字节；失败一律静默。
 
