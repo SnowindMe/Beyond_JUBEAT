@@ -57,6 +57,8 @@ const WHITELIST = [
   'src/data/difficulty-stats.json',
   'src/data/ub-charts.json',
   'src/data/ub-audio.json',
+  'src/data/ub-audio-dir.json',
+  'src/data/ub-audio-chart.json',
   'src/data/recent-changes.json',
 ];
 // 这两个不进库但也别带上去：build-stamp 由构建现写、site.json 是站点配置（含版本号，

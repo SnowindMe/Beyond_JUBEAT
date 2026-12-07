@@ -1,4 +1,4 @@
-// BGM 试听反代：GET|HEAD /api/audio/<songId>
+// BGM 试听反代：GET|HEAD /api/audio/<songId>.<ext>（ext 由来源定，裸路径 308 归一）
 //
 // 为什么不让浏览器直连上游：主人要求「资源要击中 CF CDN」。
 // 直连 ub.thregren.world 时音频完全走对方源站——它自己挂的是
@@ -11,7 +11,16 @@
 //     不接受任何用户传入的 URL（否则就是开放代理）；
 //   * <songId> 必须能命中映射表，未命中直接 404，不转发；
 //   * 只放行 GET / HEAD；
-//   * 不透传查询参数——上游 bgm.ogg 是静态文件，没有参数语义。
+//   * 不透传查询参数——上游音频是静态文件，没有参数语义（2026-12-08 起是 .m4a；
+//     上游确实有 ?media=0 走 Opus 的开关，但实测那个开关下返回的仍是 m4a，透传无收益）。
+//
+// 【2026-12-08 URL 带扩展名】原先路径是裸 /api/audio/<songId>。上游 2026-12-06 换代后
+// 整曲音频成了 .m4a，而 **Cloudflare 的默认缓存扩展名表里没有 m4a**（只有 mp3/ogg/flac，
+// 见 CF 「Default Cache Behavior」；且 CF 只按扩展名判缓存、不认 MIME）。裸路径既没有
+// 扩展名可供 CF 判类型，浏览器与中间层也得靠响应头猜。
+// 现在统一成 /api/audio/<songId>.<ext>，扩展名由**音源来源**定：R2 里是投稿的 mp3，
+// 上游是 m4a。裸路径仍接受（老缓存、外部直链不断），但一律归一到带扩展名的缓存键，
+// 不产生两份副本。
 //
 // 【2026-10-30 重写：流式读取，不再"整份读进内存再切片"】
 //
@@ -76,18 +85,49 @@ function refererAllowed(request: Request): boolean {
   }
 }
 
-// 只接受 10000036 / 11000228 / BTA-83105461 这类 id：字母数字与连字符、1-24 位。
-// 用白名单而不是「拒绝 ..」——编码绕过、路径穿越、头部注入都进不到 URL 拼接里。
-const ID_OK = /^[A-Za-z0-9-]{1,24}$/;
+// 只接受 10000036 / 11000228 / BTA-83105461 这类 id：字母数字与连字符、1-24 位，
+// 后面可跟 .m4a / .mp3 扩展名。用白名单而不是「拒绝 ..」——编码绕过、路径穿越、
+// 头部注入都进不到 URL 拼接里。
+const ID_OK = /^[A-Za-z0-9-]{1,24}(?:\.(m4a|mp3))?$/;
+
+/** 剥掉扩展名。大小写不敏感，扩展名本身另行校验。 */
+function bareId(raw: string): string {
+  return raw.replace(/\.(m4a|mp3)$/i, '');
+}
+
+/** 一条音源对应的规范扩展名：R2 里是投稿的 mp3，上游一律 m4a。 */
+function extOf(hasR2: boolean): 'mp3' | 'm4a' {
+  return hasR2 ? 'mp3' : 'm4a';
+}
 
 // 浏览器与边缘共用一份长缓存：一曲一文件、内容永不改，songId 变了 URL 才变。
 const CACHE_CONTROL = 'public, max-age=604800, s-maxage=2592000, immutable';
+/* 【2026-12-08 加 CF 专有缓存头】CF 判「要不要缓存」只看扩展名（不认 MIME），
+   而它的默认扩展名表里有 mp3/ogg/flac、**没有 m4a**——换了格式后，光靠 URL 上的
+   .m4a 也进不了它的默认名单。CDN-Cache-Control 是 CF 专给的边缘 TTL 头（优先级
+   高于 Cache-Control，且不会跟着回给浏览器），配合 zone 上的 Cache Rule 使用；
+   rule 没建好时它也无害。浏览器侧仍走 CACHE_CONTROL 的 7 天。
+
+   ⚠ 两者的 max-age 不能改成一样：s-maxage/CDN-Cache-Control 是给边缘的一个月，
+   browser 侧 7 天是为了「曲目换音源时最多一周能自愈」。 */
+const CDN_CACHE_CONTROL = 'public, max-age=2592000';
 /* 超过这个字节数就不走 tee、退回「后台另起 fetch 整份读」。
-   阈值取 3MB：曲库里 99% 的 bgm.ogg 在 1–1.5MB，3MB 已能覆盖到极长的谱面曲，
+   阈值取 3MB：曲库里 99% 的整曲音频在 0.8–1.5MB（2026-12-08 换 m4a 后约 790KB），
+   3MB 已能覆盖到极长的谱面曲，
    再大一倍的内存驻留换不到什么，反而是 OOM 风险。 */
 const MAX_CACHE_BYTES = 3 * 1024 * 1024;
 
 const UA = { 'user-agent': 'Mozilla/5.0 (compatible; BeyondJUBEAT/1.0; +https://wiki.byd-ub.top)' };
+
+/* 【2026-12-08 兜底 content-type 改为按扩展名推】
+   上游 v0.7.40 换了格式后，整曲音频是 audio/x-m4a。原先四处兜底都写死 'audio/ogg'：
+   上游一旦不给 content-type，<audio> 拿到 Ogg 类型去解一份 ftypM4A 字节，直接播不出声。
+   现在只在「上游没给」时按映射路径的扩展名推，给了就一律用上游的。 */
+const TYPE_BY_EXT: Record<string, string> = { m4a: 'audio/x-m4a', mp3: 'audio/mpeg', ogg: 'audio/ogg' };
+function typeOf(rel: string | undefined, fallback = 'audio/x-m4a'): string {
+  const ext = /\\.([a-z0-9]+)$/i.exec(rel || '');
+  return (ext && TYPE_BY_EXT[ext[1].toLowerCase()]) || fallback;
+}
 
 /* 【2026-11-12 补上「Range 冷启动永远不落缓存」这个缺口】
    背景：2026-10-30 为了让首播最快，Range 请求只透传、不写缓存。代价是某个数据中心
@@ -124,9 +164,9 @@ function scheduleRangeBackfill(
 export const GET: APIRoute = ({ params, request, locals }) => serve(params, request, locals);
 export const HEAD: APIRoute = ({ params, request, locals }) => serve(params, request, locals);
 
-/** 缓存键：固定用请求 origin + 规范路径，不带查询串 */
-function cacheKey(id: string, origin: string) {
-  return new Request(origin + '/api/audio/' + encodeURIComponent(id), { method: 'GET' });
+/** 缓存键：固定用请求 origin + 带扩展名的规范路径，不带查询串 */
+function cacheKey(id: string, ext: string, origin: string) {
+  return new Request(origin + '/api/audio/' + encodeURIComponent(id) + '.' + ext, { method: 'GET' });
 }
 
 /** R2 里有没有这个对象、多大。用 head() 而不是 get()：只取元数据，不下行字节。 */
@@ -204,13 +244,26 @@ async function serve(
   request: Request,
   locals: App.Locals
 ): Promise<Response> {
-  const id = String(params.songId ?? '');
-  if (!ID_OK.test(id)) return notFound('bad songId');
+  const raw = String(params.songId ?? '');
+  if (!ID_OK.test(raw)) return notFound('bad songId');
+  const id = bareId(raw);
 
   const rel = MAP[id];
   const r2Key = R2_MAP[id];
   // 两条来源都没有才算无音源。命中 R2 的曲不要求上游也有映射。
   if (!rel && !r2Key) return notFound('no audio for this song');
+
+  /* 扩展名归一：来源决定它该是什么（R2=mp3、上游=m4a）。
+     ① 裸路径（老缓存、外部直链）→ 308 到带扩展名的规范路径，让浏览器与 CF 都拿到类型；
+     ② 扩展名与来源不符（映射表换代、R2 后来搬走了这首）→ 同样 308 纠正，
+        不在这里悄悄给一份 Content-Type 对不上的字节。 */
+  const wantExt = extOf(!!r2Key);
+  const gotExt = /\.([A-Za-z0-9]+)$/.exec(raw)?.[1]?.toLowerCase();
+  if (gotExt !== wantExt) {
+    const u = new URL(request.url);
+    u.pathname = '/api/audio/' + encodeURIComponent(id) + '.' + wantExt;
+    return new Response(null, { status: 308, headers: { location: u.toString(), 'cache-control': 'no-cache' } });
+  }
 
   // 防盗刷：来源不对就 403，且**不查不写缓存**——否则热链的人一多，
   // 本站用户反而会吃到缓存里的 403（曲绘反代同一套处理，见该文件注释）。
@@ -228,7 +281,7 @@ async function serve(
   const lap = (label: string) => mark.push(label + '=' + (Date.now() - T0));
 
   const cache = caches.default;
-  const key = cacheKey(id, new URL(request.url).origin);
+  const key = cacheKey(id, wantExt, new URL(request.url).origin);
   const rangeHeader = request.headers.get('range');
 
   // ---- HEAD：只回头。优先从缓存读 content-length，未命中就探一次上游 ----
@@ -238,7 +291,7 @@ async function serve(
       const size = Number(hit.headers.get('content-length') ?? 0);
       return new Response(null, {
         status: 200,
-        headers: baseHeaders(hit.headers.get('content-type') || 'audio/ogg', size, true, hit.headers.get('x-audio-source') || 'ub.thregren.world'),
+        headers: baseHeaders(hit.headers.get('content-type') || typeOf(rel), size, true, hit.headers.get('x-audio-source') || 'ub.thregren.world'),
       });
     }
     // R2 有对象就直接给长度，不碰上游（mp3 的 content-type 固定 audio/mpeg）
@@ -253,7 +306,7 @@ async function serve(
       const size = Number(up.headers.get('content-length') ?? 0);
       return new Response(null, {
         status: 200,
-        headers: baseHeaders(up.headers.get('content-type') || 'audio/ogg', size, false),
+        headers: baseHeaders(up.headers.get('content-type') || typeOf(rel), size, false),
       });
     } catch (e) {
       return errorResponse(e);
@@ -267,7 +320,7 @@ async function serve(
   // 情况 A：缓存命中
   // ===================================================================
   if (hit) {
-    const type = hit.headers.get('content-type') || 'audio/ogg';
+    const type = hit.headers.get('content-type') || typeOf(rel);
     const src = hit.headers.get('x-audio-source') || 'ub.thregren.world';
     const size = Number(hit.headers.get('content-length') ?? 0) || 0;
     const body = hit.body;
@@ -373,7 +426,7 @@ async function serve(
       if (!up.ok && up.status !== 206) {
         throw new HttpError(up.status === 404 ? 404 : 502, 'upstream ' + up.status);
       }
-      const type = up.headers.get('content-type') || 'audio/ogg';
+      const type = up.headers.get('content-type') || typeOf(rel);
       const headers: Record<string, string> = baseHeaders(type, Number(up.headers.get('content-length') ?? 0), false);
       const cr = up.headers.get('content-range');
       if (cr) headers['content-range'] = cr;
@@ -397,7 +450,7 @@ async function serve(
     const up = await fetch(target, { headers: UA, redirect: 'follow' });
     lap('upFirstByte');
     if (!up.ok) throw new HttpError(up.status === 404 ? 404 : 502, 'upstream ' + up.status);
-    const type = up.headers.get('content-type') || 'audio/ogg';
+    const type = up.headers.get('content-type') || typeOf(rel);
     const size = Number(up.headers.get('content-length') ?? 0);
 
     // 【2026-10-30 关键：无 Range 的请求也必须「先回响应、再慢慢补缓存」】
@@ -467,7 +520,7 @@ async function cacheFullInBackground(cache: Cache, key: Request, target: string)
   try {
     const up = await fetch(target, { headers: UA, redirect: 'follow' });
     if (!up.ok) return;
-    const type = up.headers.get('content-type') || 'audio/ogg';
+    const type = up.headers.get('content-type') || typeOf(target);
     const buf = await up.arrayBuffer();
     await cache.put(
       key,
@@ -490,6 +543,7 @@ function cacheShellHeaders(type: string, size: number, source = 'ub.thregren.wor
     'content-type': type,
     'content-length': String(size),
     'cache-control': CACHE_CONTROL,
+    'cdn-cache-control': CDN_CACHE_CONTROL,
     'accept-ranges': 'bytes',
     'x-audio-source': source,
   };
@@ -499,6 +553,7 @@ function baseHeaders(type: string, size: number, hit: boolean, source = 'ub.thre
   const h: Record<string, string> = {
     'content-type': type,
     'cache-control': CACHE_CONTROL,
+    'cdn-cache-control': CDN_CACHE_CONTROL,
     'accept-ranges': 'bytes',
     'x-audio-source': source,
     // 验收用：HIT = 这次吃的是本站边缘缓存，MISS = 回了一次上游

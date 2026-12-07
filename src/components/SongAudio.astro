@@ -1,8 +1,11 @@
 ---
 // 曲目详情页的 BGM 试听条（2026-10-29）。
 //
-// 音源来自 ub.thregren.world，但**不直连**：统一走本站 /api/audio/<songId>
+// 音源来自 ub.thregren.world，但**不直连**：统一走本站 /api/audio/<songId>.<ext>
 // 反代，音频落在 CF 边缘缓存里（见 src/pages/api/audio/[songId].ts 的说明）。
+// 【2026-12-08 带扩展名】CF 只按扩展名判缓存、且默认表里没有 m4a，裸路径谁都不认；
+// 扩展名由来源决定（R2 是投稿 mp3、上游是 m4a），这里直接给最终的规范 URL，
+// 让浏览器与 CF 都省掉一次 308。裸路径仍能进（服务端会纠正）。
 // 【2026-11-19 主人「无论有无音源都显示播放条」】没有音源的曲目现在也渲染本组件，
 // 但整条走禁用态（虚线轨道、播放键置灰、时间位改「暂无音源」），位置与有音源时一致，
 // 不做「有就多一块、没有就少一块」的版面跳动。
@@ -43,7 +46,7 @@ const srcLabel = sourceLabel || (source ? SRC_LABEL[source] : '');
 
 <div
   class:list={['sda', hasAudio ? '' : 'is-empty']}
-  data-audio={hasAudio ? '/api/audio/' + songId : undefined}
+  data-audio={hasAudio ? '/api/audio/' + songId + (source === 'r2' ? '.mp3' : '.m4a') : undefined}
   data-song={songId}
 >
   <button

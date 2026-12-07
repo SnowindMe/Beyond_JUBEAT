@@ -128,6 +128,9 @@ src/data/search-keys.json
 src/data/difficulty-stats.json
 src/data/ub-charts.json
 src/data/ub-audio.json
+# 2026-12-08 起与音频映射成对产出的两份抓取用副产物（曲目目录 / 谱面真实地址），同属 R2 数据物
+src/data/ub-audio-dir.json
+src/data/ub-audio-chart.json
 src/data/recent-changes.json
 src/data/audio-map.json
 

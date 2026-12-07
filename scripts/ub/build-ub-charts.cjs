@@ -34,7 +34,16 @@ const path = require('path');
 const https = require('https');
 
 const ROOT = path.join(__dirname, '..', '..');
-const AUDIO = require(path.join(ROOT, 'src/data/ub-audio.json'));
+/* 【2026-12-08 上游 v0.7.40 换格式】音频搬到 songs/_aac64/<sha>.m4a 后，
+   曲目目录不再能从音频路径 replace('/bgm.ogg') 推出来，改用 build-ub-audio.cjs
+   同时产出的 ub-audio-dir.json（songId → 上游曲目目录）。ids 也从它取：
+   两份产物 key 同一套，谁在那边命中谁才在这里抓谱。 */
+const DIRS = require(path.join(ROOT, 'src/data/ub-audio-dir.json'));
+/* 【为什么不再按「目录 + BSC/ADV/EXT.json」硬拼】上游 2026-12 起新抓的谱面文件名带内容哈希
+   （charts/EXT.<hash>.json），老曲目才是裸 chart 名；而且有的曲目上游只有 EXT、
+   chart:BSC 与 chart:ADV 键压根不存在。硬拼会白打 273 个 404，覆盖率假性掉到 90.6%。
+   上游给每档都挂了权威地址 assets['chart:<LV>']，这里直接照它取；缺哪档就不抓哪档。 */
+const CHARTS = require(path.join(ROOT, 'src/data/ub-audio-chart.json'));
 // 库里各曲的键数（用于给抓回来的谱面打「版本是否对得上」的标记）
 const SONG_BY_ID = new Map(
   require(path.join(ROOT, 'src/data/songs.json')).map((s) => [s.id, s])
@@ -135,13 +144,14 @@ function analyze(json) {
 }
 
 (async () => {
-  const ids = Object.keys(AUDIO).filter((k) => (ONLY ? k === ONLY : true));
+  const ids = Object.keys(DIRS).filter((k) => (ONLY ? k === ONLY : true));
   const out = {}; // 变化检测：读旧文件，只写有变化的 id，避免每次全量重写
   let done = 0, ok = 0, fail = 0;
   const failures = [];
 
   const queue = ids.slice(0, LIMIT === Infinity ? ids.length : LIMIT);
-  console.log('待抓 ' + queue.length + ' 首 × 3 档 = ' + queue.length * 3 + ' 个谱面');
+  const pending = queue.reduce((n, id) => n + Object.keys(CHARTS[id] || {}).length, 0);
+  console.log('待抓 ' + queue.length + ' 首，共 ' + pending + ' 个谱面（上游缺档的不计）');
 
   // 并发 6：单站限流与礼貌之间的折中，实测 6 路稳定
   const CONCURRENCY = 6;
@@ -150,11 +160,13 @@ function analyze(json) {
   async function worker() {
     while (cursor < queue.length) {
       const id = queue[cursor++];
-      const dir = BASE + AUDIO[id].replace('/bgm.ogg', '') + '/charts/';
       const entry = {};
       for (const lv of ['bsc', 'adv', 'ext']) {
+        const relPath = CHARTS[id]?.[lv];
+        // 上游没有这一档（只有 EXT 的曲目就是这种）：静默跳过，不算失败
+        if (!relPath) continue;
         try {
-          const txt = await get(dir + lv.toUpperCase() + '.json');
+          const txt = await get(BASE + relPath.split('/').map(encodeURIComponent).join('/'));
           entry[lv] = analyze(JSON.parse(txt));
           ok++;
         } catch (e) {
