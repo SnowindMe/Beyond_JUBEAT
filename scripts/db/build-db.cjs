@@ -70,6 +70,10 @@ function main() {
   // 加载后立刻做「id 必须存在」的自检——映射到不存在的 songId 等于静默失效。
   const cnOnlineOverrides = readCnOnlineOverrides();
 
+  // 日服首登日人工覆盖（2026-12-08）：上游不给这一列，只有人工能填。
+  // 与 cn-online-overrides 同一套做法，但独立成表——那张表决定 server_cn，混用会误置国服。
+  const jpDateOverrides = readJpDateOverrides();
+
   // 国服独有新增曲（2026-10-29）：日服曲库没有、xlsx 快照也没赶上的曲目，
   // 只能靠人工表补齐。见 data/cn-extra-songs.json 的文件头说明。
   const cnExtraSongs = readCnExtraSongs();
@@ -212,7 +216,9 @@ function main() {
         // 【2026-11-17 主人报「added_at_cn 数据补齐」】覆盖层的 date 必须落进 added_at_cn。
         // 原来这里只读 arc.addedAt（旧站快照），于是在覆盖表里写了 date 也白写——
         // 那些行在「最近收录」里直接消失，且日期筛选里点不到。覆盖层优先于快照。
-        null,
+        // 【2026-12-08】日服首登日只可能来自人工覆盖层：上游快照没有这一列，
+        // 原来这里恒传 null，于是后台/覆盖表哪怕填了也一重建就被抹掉。
+        isoDate(jpDateOverrides.get(srcId) || null),
         (byOverride ? isoDate(cnOnlineOverrides.get(srcId).date) : null)
           || unlockDateOf(s1Unlock.get(srcId)) || arc.addedAt
           || (isCnOnline ? CN_REMAINDER_DATE : null),
@@ -732,6 +738,23 @@ function readTitleOverrides() {
 // 自检两条（都来自 2026-10-28 立的原则：覆盖层静默失效比报错难查一个数量级）：
 //   ① 值必须合法（只有 date 与 note 两个字段，date 必须 YYYY-MM-DD）；
 //   ② key 必须真的在曲库里存在——id 打错时直接抛错，而不是静默不生效。
+function readJpDateOverrides() {
+  const p = path.join(ROOT, 'data/jp-date-overrides.json');
+  if (!fs.existsSync(p)) return new Map();
+  const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+  const map = new Map();
+  const bad = [];
+  for (const [id, v] of Object.entries(raw.overrides || {})) {
+    const date = String((v && v.date) || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { bad.push(id + ' date=' + JSON.stringify(date)); continue; }
+    map.set(String(id), date);
+  }
+  if (bad.length) {
+    throw new Error('data/jp-date-overrides.json 里有非法 date（必须 YYYY-MM-DD）：\n  ' + bad.join('\n  '));
+  }
+  return map;
+}
+
 function readCnOnlineOverrides() {
   const p = path.join(ROOT, 'data/cn-online-overrides.json');
   if (!fs.existsSync(p)) return new Map();

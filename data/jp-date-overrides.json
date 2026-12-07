@@ -1,0 +1,22 @@
+{
+  "_comment": [
+    "日服首登日的人工覆盖表（2026-12-08 建立）。",
+    "",
+    "为什么需要它：upstream 快照里根本没有日服首登日这一列，build-db 的 INSERT 原先在",
+    "added_at_jp 位置恒传 null（约定见 docs/database-schema.md 的 added_at_jp 行），",
+    "于是「往库里填一行日服日期」在重建后必然丢失——2026-12-06 为收录日期卡试填的",
+    "11000041 就是这么没的。",
+    "",
+    "与 data/cn-online-overrides.json 分开维护：那张表还决定 server_cn，日服日期塞进去",
+    "会连带把曲目判成国服已上线。",
+    "",
+    "维护方式：key = 官方 songId，value = { date: 'YYYY-MM-DD', note }。",
+    "改完跑 npm run db 重建数据 → npm run patch → 上线。"
+  ],
+  "overrides": {
+    "11000041": {
+      "date": "2025-12-27",
+      "note": "archive::zip。2026-12-06 做收录日期卡时试填的值，当时没有落库通道、重建即丢"
+    }
+  }
+}

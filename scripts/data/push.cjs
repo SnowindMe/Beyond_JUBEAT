@@ -44,6 +44,7 @@ const WHITELIST = [
   'data/cn-online-overrides.json',
   'data/gen-overrides.json',
   'data/id-fixes.json',
+  'data/jp-date-overrides.json',
   'data/title-overrides.json',
   'db/seed.sql',
   'public/data/songs.json',
