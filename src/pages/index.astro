@@ -1,6 +1,7 @@
 ---
 import Layout from '../layouts/Base.astro';
 import Hero from '../components/Hero.astro';
+import VoteEvent from '../components/VoteEvent.astro';
 import SiteLinks from '../components/SiteLinks.astro';
 // 【2026-11-12】Fortune / HotBoard 两块先下线（见下方注释），import 一并注释掉，
 // 否则 Astro 会把两个组件打进产物。将来恢复时取消注释即可。
@@ -26,7 +27,6 @@ export const prerender = false;
   title={pageTitle('首页')}
   canonicalPath="/"
   description={`jubeat 音乐魔方中文资料站：日服 ${GEN_JP.length} 个世代、国服 ${GEN_CN.length} 个世代，共 ${data.stat.songs} 首曲目、${data.stat.charts} 张谱面，其中 ${THEME_COUNT} 套世代主题可切换。`}
-  showVote
 >
   {/* 首屏 LCP 图 preload（2026-11-15 P0）。首页此前 0 条 preload，而首屏最大的图是字标
       字标图：它在 <Hero /> 里指向 #wordLogo，**HTML 根本不写 src**（要有 src 就会先下默认
@@ -59,6 +59,12 @@ export const prerender = false;
     </script>
   </Fragment>
   <Hero />
+
+  {/* 活动栏（2026-12-10 主人要求）：放在「相关站点」上面。
+      原先投票入口是左侧固定浮标，主人要「把那张链接和外观去掉，放到该活动」——
+      浮标整个撤掉（组件 VoteFloat.astro 一并删除，Base 的 showVote 开关不再需要），
+      入口与那支活动的信息一起收进这张卡。 */}
+  <VoteEvent />
 
   {/* 【2026-11-12 主人「【今日运势】和【热门歌曲】先隐藏了，以后可能换个实现」】
       两块先下线，组件文件留在 components/Fortune.astro、HotBoard.astro 不动

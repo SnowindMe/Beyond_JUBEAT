@@ -1,0 +1,387 @@
+---
+// 首页 · 活动栏（2026-12-10 主人要求）
+//
+// 来源：原先投票入口是左侧固定的竖排小浮标（VoteFloat.astro），
+// 主人当天说「把图二链接以及外观去掉，放到该活动」——浮标的入口与外观一起撤掉，
+// 改成首页的**活动轮播**，放在「相关站点」上面。
+//
+// 【形态的三轮修正】
+// ① 首版整宽铺 16:9 海报，卡高 700px → 主人「这个活动板块也太大了吧」；
+// ② 收成左侧文字 + 右侧缩略的行内条（172px）→ 主人「你这也不算轮播图啊」；
+// ③ 现在是**横幅轮播**：一张海报就是一屏，左右箭头换页、下方指示点表位置，
+//    高度 clamp(190px,23vw,300px) —— 既是真的轮播，又不回到铺满一屏。
+//    只有 1 条活动时箭头与点仍然显示（点了原地循环），让这一栏的形态自洽。
+//
+// 整片幻灯片是**一个链接**（整面可点）。
+// 【配色】海报是浅色，文字压在海报左侧的排印区上；再叠一层左深右浅的 scrim 保证对比度，
+// 深浅两档主题都成立。
+type Event = {
+  name: string;
+  /** 时间与规模那一行，纯展示 */
+  meta: string;
+  /** 状态签文案，为空则整枚不显示 */
+  state?: string;
+  cover: string;
+  /** 取景焦点：裁切时保哪一侧，默认右侧曲绘墙 */
+  focus?: string;
+  url: string;
+  alt: string;
+};
+
+const EVENTS: Event[] = [
+  {
+    name: '【Jubeat音乐魔方】一周年最喜爱歌曲大赏',
+    meta: '2026.11.22 — 12.25 · 62 首候选曲',
+    state: '投票进行中',
+    cover: '/assets/images/vote/anniversary.webp',
+    focus: '82% 50%',
+    url: 'https://wj.qq.com/s2/28779222/lblc/',
+    alt: '一周年最喜爱歌曲大赏海报：jubeat 音乐魔方字标、2026.11.22 至 12.25、62 首候选曲',
+  },
+  // 🔧 临时占位第二条，仅用于验证轮播机制，验证完删掉
+  {
+    name: '【临时】第二条活动占位',
+    meta: '2026.12.01 — 12.31 · 0 首候选曲',
+    state: '测试中',
+    cover: '/assets/images/vote/anniversary.webp',
+    focus: '82% 50%',
+    url: 'https://wj.qq.com/s2/28779222/lblc/',
+    alt: '占位',
+  },
+];
+---
+
+<section class="evt" aria-labelledby="evtTitle" data-count={EVENTS.length}>
+  <h2 class="evt-h" id="evtTitle">
+    <span class="evt-tag">活动</span>
+    <span class="evt-line" aria-hidden="true"></span>
+    <span class="evt-idx" aria-live="polite">
+      <b data-cur>1</b> / {EVENTS.length}
+    </span>
+  </h2>
+
+  <div class="evt-vp">
+    <div class="evt-track" data-n={EVENTS.length}>
+      {EVENTS.map((e, i) => (
+        <a class="evt-slide" href={e.url} target="_blank" rel="noopener noreferrer"
+           aria-label={`${e.name} · 参与投票（新标签页打开）`}
+           aria-hidden={i === 0 ? 'false' : 'true'} data-active={i === 0 ? '1' : '0'}>
+          <img class="evt-shot" src={e.cover} alt={e.alt} width="1920" height="1080"
+               style={`object-position:${e.focus ?? '72% 50%'}`} decoding="async"
+               fetchpriority={i === 0 ? 'high' : 'low'} />
+          <span class="evt-go">
+            <span>去投票</span>
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 8.8L8.6 3.4M4.4 3.2h4.4v4.4" /></svg>
+          </span>
+        </a>
+      ))}
+    </div>
+
+    <button class="evt-arrow evt-prev" type="button" data-dir="-1" aria-label="上一个活动">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5L8 12l6.5 6.5" /></svg>
+    </button>
+    <button class="evt-arrow evt-next" type="button" data-dir="1" aria-label="下一个活动">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5" /></svg>
+    </button>
+
+    <div class="evt-dots" role="group" aria-label="活动切换">
+      {EVENTS.map((_, i) => (
+        <button class="evt-dot" type="button" data-dot={i}
+                data-on={i === 0 ? '1' : '0'} aria-label={`第 ${i + 1} 个活动`} aria-current={i === 0 ? 'true' : 'false'} />
+      ))}
+    </div>
+  </div>
+</section>
+
+<style is:global>
+  .evt {
+    margin: var(--sec-gap) 0 0;
+  }
+  /* 组标题与「相关站点」(.links-title) 逐值一致：同为板块标题，不能一大一小。 */
+  .evt-h {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0 0 clamp(8px, 1vw, 12px);
+    font-family: var(--font-label);
+    font-size: clamp(15px, 1.3vw, 16px);
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--ink2);
+    white-space: nowrap;
+  }
+  .evt-line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(to right, color-mix(in srgb, var(--edge) 90%, transparent), transparent);
+  }
+  /* 位置计数：1 / N，等宽数字，压在标题行右端。 */
+  .evt-idx {
+    flex: none;
+    font-family: var(--font-data);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--ink3);
+    font-variant-numeric: tabular-nums;
+  }
+  .evt-idx b {
+    font-weight: 700;
+    color: var(--ink2);
+  }
+
+  /* 视口 + 轨道：一张海报一屏，靠 translateX 平移整格。 */
+  .evt-vp {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--r);
+    border: 1px solid var(--edge);
+    background: var(--glass2);
+  }
+  /* 轨道宽 = N 屏（N 个 flex:0 0 100% 的子项撑开），所以「平移一格」是自身宽的 1/N。
+     位移由脚本直接写 inline transform（写成 --i + calc() 时实测会慢一格，
+     因为 transform 拿到的是上一帧的自定义属性值），CSS 这里只给过渡。 */
+  .evt-track {
+    display: flex;
+    transform: translateX(0);
+    will-change: transform;
+    transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* 幻灯片：整面可点，高度锁在 clamp 内，封面 cover 裁切只留右半的曲绘墙。 */
+  .evt-slide {
+    position: relative;
+    flex: 0 0 100%;
+    display: block;
+    height: clamp(190px, 23vw, 300px);
+    overflow: hidden;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .evt-slide:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -3px;
+  }
+  .evt-shot {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .evt-slide:hover .evt-shot {
+    transform: scale(1.02);
+  }
+  /* 海报自带的排印已经说明一切，所以不叠标题字（叠了会和海报上的字打架），
+     只在底部压一道淡渐变托住「去投票」与指示点。 */
+  .evt-slide::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 0;
+    height: 34%;
+    background: linear-gradient(to top, color-mix(in srgb, var(--base) 62%, transparent), transparent);
+    pointer-events: none;
+  }
+
+  /* CTA：右下角一枚胶囊，压在海报白底之外的那道渐变上。 */
+  .evt-go {
+    position: absolute;
+    z-index: 2;
+    right: clamp(12px, 1.6vw, 18px);
+    bottom: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 14px;
+    border-radius: var(--pill);
+    background: var(--acc);
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--base);
+    white-space: nowrap;
+    transition: filter 0.2s;
+  }
+  .evt-slide:hover .evt-go {
+    filter: brightness(1.08);
+  }
+  .evt-go svg {
+    width: 11px;
+    height: 11px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* 箭头：垂直居中贴身；底板 --glass 保证在任何画面上都看得见。 */
+  .evt-arrow {
+    position: absolute;
+    z-index: 2;
+    top: 50%;
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    transform: translateY(-50%);
+    border: 1px solid var(--edge);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--base) 72%, transparent);
+    color: var(--ink);
+    cursor: pointer;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    transition: background-color 0.16s, border-color 0.16s;
+  }
+  .evt-arrow:hover {
+    background: var(--glass);
+    border-color: var(--edge2);
+  }
+  .evt-arrow:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .evt-prev { left: 12px; }
+  .evt-next { right: 12px; }
+  .evt-arrow svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* 指示点：底部居中，当前点拉长成短条。 */
+  .evt-dots {
+    position: absolute;
+    z-index: 2;
+    left: 50%;
+    bottom: 11px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
+    transform: translateX(-50%);
+    border-radius: var(--pill);
+    background: color-mix(in srgb, var(--base) 62%, transparent);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+  .evt-dot {
+    width: 6px;
+    height: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--pill);
+    background: color-mix(in srgb, var(--ink) 34%, transparent);
+    cursor: pointer;
+    transition: width 0.22s, background-color 0.22s;
+  }
+  .evt-dot[data-on='1'] {
+    width: 18px;
+    background: var(--acc-ink);
+  }
+
+  @media (max-width: 768px) {
+    .evt-h {
+      font-size: 14.5px;
+      gap: 9px;
+    }
+    .evt-slide {
+      height: clamp(172px, 47vw, 220px);
+    }
+    /* 窄屏空间紧，箭头会压在标题上；换页交给指示点与横滑。 */
+    .evt-arrow {
+      display: none;
+    }
+    /* 窄屏只框到海报左半的排印区（标题、日期、票数都在那儿），
+       取景左移到 16%，别把字裁掉。 */
+    .evt-shot {
+      object-position: 16% 42% !important;
+    }
+    .evt-go {
+      right: 10px;
+      bottom: 10px;
+      padding: 6px 11px;
+      font-size: 12px;
+    }
+    .evt-dots {
+      bottom: 8px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .evt-track,
+    .evt-shot,
+    .evt-go,
+    .evt-dot {
+      transition: none;
+    }
+    .evt-slide:hover .evt-shot {
+      transform: none;
+    }
+  }
+</style>
+
+<script is:inline>
+  // 轮播：改 inline transform（CSS 负责过渡），并维护 aria-current 与计数。
+  (() => {
+    document.querySelectorAll('.evt').forEach((sec) => {
+      const track = sec.querySelector('.evt-track');
+      const dots = [...sec.querySelectorAll('.evt-dot')];
+      const slides = [...sec.querySelectorAll('.evt-slide')];
+      const cur = sec.querySelector('[data-cur]');
+      const total = slides.length;
+      if (!total) return;
+      const vp = sec.querySelector('.evt-vp');
+      let i = 0;
+      // 用像素算位移（视口宽 × 序号），比百分比稳：track 的宽随内容变化，
+      // 百分比要除以 N 才对，且 resize 后百分比基准会变。
+      const go = (n) => {
+        i = (n + total) % total;
+        track.style.transform = `translateX(${-vp.clientWidth * i}px)`;
+        if (cur) cur.textContent = String(i + 1);
+        dots.forEach((d, k) => {
+          d.setAttribute('data-on', k === i ? '1' : '0');
+          d.setAttribute('aria-current', k === i ? 'true' : 'false');
+        });
+        slides.forEach((s, k) => {
+          s.setAttribute('aria-hidden', k === i ? 'false' : 'true');
+          s.setAttribute('data-active', k === i ? '1' : '0');
+          // 只让当前片进 Tab 序列，避免焦点停在看不见的片上。
+          s.tabIndex = k === i ? 0 : -1;
+          // 平移期间屏外的片先关掉指针命中，免得点到看不见的那张。
+          s.style.pointerEvents = k === i ? '' : 'none';
+        });
+      };
+      go(0);
+      sec.querySelectorAll('.evt-arrow').forEach((b) => {
+        b.addEventListener('click', () => go(i + Number(b.dataset.dir)));
+      });
+      dots.forEach((d, k) => d.addEventListener('click', () => go(k)));
+      // 视口宽度变了要按新宽度重算当前位移，否则会错位。
+      addEventListener('resize', () => go(i), { passive: true });
+      vp.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); go(i - 1); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); go(i + 1); }
+      });
+      // 触屏横滑
+      let x0 = null;
+      vp.addEventListener('touchstart', (e) => {
+        x0 = e.touches[0].clientX;
+      }, { passive: true });
+      vp.addEventListener('touchend', (e) => {
+        if (x0 === null) return;
+        const dx = e.changedTouches[0].clientX - x0;
+        if (Math.abs(dx) > 42) go(i + (dx < 0 ? 1 : -1));
+        x0 = null;
+      });
+    });
+  })();
+</script>

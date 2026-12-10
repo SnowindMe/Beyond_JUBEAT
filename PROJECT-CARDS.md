@@ -21,7 +21,7 @@
 
 - **F1** F: 谱面 JSON 走 CDN。详情页谱面由构建期拆分为 public/assets/diff/<songId>.json；线上返回 200 + CF-Cache-Status HIT + Cache-Control public,max-age=31536000,immutable。详情页用 ASSETS 绑定直读静态层，浏览器直连由 CF 静态层返回，不进 Worker（/assets/* 不在 run_worker_first）。旧谱靠 chartOf 的键数校验整档不画。
 - **F2** F: 全站 a11y 回归护栏。check-contrast.mjs 增「顶栏当前页 (.top nav a.on)」18 主题断言，check-ink-on.mjs 覆盖 17 个世代底色的徽章字色取优；两者都做过反向验证（退回旧写法即 FAIL）。
-- **F3** F: 触控目标 24px 底线。links-pill.is-gold 26px、au-link/rc-target/vf-a min 24px、foot-dsh 121x44；两档 14 页面复测命中区清单为空。
+- **F3** F: 触控目标 24px 底线。links-pill.is-gold 26px、au-link/rc-target/evt-go min 24px、foot-dsh 121x44；两档 14 页面复测命中区清单为空。（v1.73.0 撤浮标后 vf-a 换成 evt-go）
 
 
 ## Completed tasks / 已完成任务

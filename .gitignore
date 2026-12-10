@@ -164,6 +164,9 @@ video-anniversary/
 favoriteSongs.drawai
 favoriteSongs.drawai.media/
 
+# 验收截图目录（本轮 UI 改版用的 1440/390 两档截图，过程物）
+_build/
+
 # 根目录的一次性脚本/截图（_tmp_*.py、_logo_test.png、_tmp_board.cjs 之类），
 # 与上面 .tmp* 同一类：随手写、跑完即弃。
 _tmp_*
