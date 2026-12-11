@@ -114,7 +114,10 @@ async function remoteEtag(key) {
       },
     });
     if (!r.ok) return null;
-    return (r.headers.get('etag') || '').replace(/"/g, '').toLowerCase();
+    /* R2 的 ETag 是弱校验形式 `W/"<md5>"`（2026-12-11 实测）。原来只去引号，留下的 `W/`
+       跟本地纯 md5 永远不等，--changed 于是把每个文件都判成「变了」，全量重推。
+       这里连弱校验前缀一起去掉，只比 md5 本身。 */
+    return (r.headers.get('etag') || '').replace(/^W\//i, '').replace(/"/g, '').toLowerCase();
   } catch {
     return null;
   }

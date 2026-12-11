@@ -40,14 +40,18 @@ data/unit-songs.json ───────────────────�
 
 抓取类脚本需要联网，**不进 build 流程**，曲库更新后手动重跑并提交产物：
 
-- `scripts/ub/build-ub-audio.cjs` → `src/data/ub-audio.json`（BGM 映射，全库 1276 首里 14 首整代排除、1262 首参与，命中 1247 首 98.8%；未命中的 15 首是上游确实没有的国服独占曲与占位曲）。
+- `scripts/ub/build-ub-audio.cjs` → `src/data/ub-audio.json`（BGM 映射，全库 1276 首里 14 首整代排除、1262 首参与，命中 1249 首 99.0%；未命中的 13 首是上游确实没有的国服独占曲与占位曲）。**覆盖率断言 98%**（2026-12-11 由 85% 提高：85% 连掉一整代都拦不住，实测长期稳在 99.0%）。
   **上游 2026-12-08（v0.7.40）把整曲音频从「曲目目录下的 `bgm.ogg`」统一搬到内容哈希的 `songs/_aac64/<sha256>.m4a`，旧 `bgm.ogg` 已全部 404，改为 m4a 原生流式播放。** 连带两条约束：①路径仍按上游 assets 原样取，不自己拼；②路径**不再能反推曲目目录**，所以目录另出一份 `src/data/ub-audio-dir.json`（只给抓谱面用、不发浏览器），目录值优先从 `cover`/`thumb`/`preview`/`chart:<lv>` 这些**没跟着换格式**的资源里剥出来——不能按 id 切，上游有些曲目 id 只有两段（`音乐魔方/C033 Big Daddy`），切完只剩 `songs/音乐魔方`，谱面目录整个错。
   上游还有一处与音频无关的顽固形态：「音乐魔方」等自建目录的曲目 id 已从 `arcade_<数字>` 换成 `目录/C0xx 曲名`，末段编号与本站九位 id 无对应，所以这批只能靠规范化标题匹配，且**先在本世代主目录内比唯一性**，再退到世代目录白名单（主目录 + `jubeat-china` 等旁支）——跨目录直接比会把本身就以 `jubeat-china` 身份存在的曲目判成歧义。
   标题层也无法消歧的（目前仅 `991000007 Big Daddy`：上游同名两条，一条在 `音乐魔方/C033`、一条在 `jubeat-beyond-ave/首次收录/arcade_11000228`）留在 `data/audio-overrides.json` 里显式钉死。覆盖层的 `dir` 命中判据是「解出的曲目目录与之相等」，**不能再借音频路径 `startsWith`**——m4a 路径已不含目录，那样必然 0 命中并抛错。
   脚本自带三条自检，任一不符即退出且不写文件：命中结果必须来自上游曲目、必须 `.m4a` 结尾（上游再换格式时立刻暴露）、命中必须有配套目录。
+
+  > 命中值有两种 m4a 形态：主流是 `songs/_aac64/<sha>.m4a`（1247 条），自建目录那批（音乐魔方）仍是 `<曲目目录>/bgm.<hash>.m4a`（2026-12-11 新增的 `990000038`、`995000018` 即此）。两者都以 `.m4a` 结尾，断言照旧放行；**别把它改成「必须 `_aac64`」**，那会把自建目录整批误杀。
    **试听地址的规范形态是 `/api/audio/<songId>.<ext>`，扩展名由来源定（R2 投放 `.mp3`、上游 `.m4a`）。** CF 判缓存只看扩展名、不认 MIME，而它的默认扩展名表里有 mp3/ogg/flac、**没有 m4a**——换成 m4a 后裸路径进不了默认缓存名单。裸路径与扩展名不符的会 308 到规范地址，缓存键随之归一。边缘 TTL 用 CF 专有的 `CDN-Cache-Control: public, max-age=2592000`（不回给浏览器），浏览器侧仍是 7 天，为的是换音源时一周自愈。
 
-   > ⚠ 配套的 Cache Rule（`starts_with(http.request.uri.path, "/api/audio/")` + `set_cache_settings`、`cache: true`）**还没建**：现有 API token 只有 D1 Edit，缺 `cache-settings` 权限。不建则响应头再全也进不了边缘缓存。
+   > ⚠ 配套的 Cache Rule（`starts_with(http.request.uri.path, "/api/audio/")` + `set_cache_settings`、`cache: true`）**还没建**：现有 API token 只有 D1 Edit，缺 `cache-settings` 权限（2026-12-11 用 CF API 复核，`GET /zones/<zid>/rulesets` 与 `/rulesets/phases/http_request_cache_settings/entrypoint` 全部 403 code 10000）。
+   >
+   > **比「缺规则」更严重的是：CF 边缘连默认缓存都没有。** 2026-12-11 实测：上游 m4a（`/api/audio/10000036.m4a`）连打三次全程**没有 `CF-Cache-Status` 头**，只有 Worker 自己的 `x-cache` MISS→HIT；同一 URL 换数据中心（CF-RAY 由 `…-LAX` 到 `…-SJC`）立刻 MISS。R2 的 mp3 对照完全一样，所以与 m4a 格式无关，整条 `/api/audio` 都没有边缘缓存。基准对照 `/assets/diff/10000036.json` 反而两打都是 `CF-Cache-Status: HIT`。原因是 `wrangler.jsonc` 的 `assets.run_worker_first` 含 `"/api/*"`，请求必然先进 Worker，边缘层不会先截；而 Worker 回的两道头（`max-age=604800`、`max-age=2592000`）都不足以让它自己缓存。
    「U'nit」整代不参与映射：上游 `versionIndexes` 的 18 个分片里根本没有这一代（2026-09 才上线的国服世代），而它又没有 `GEN_DIRS` 条目、世代内唯一性判据失效后会退到全库标题层去误命中别的世代（实测 `unit-001 朧` 撞上 saucer 的 `arcade_50000071`）。脚本用 `SKIP_GENS` 硬跳过，且不计入覆盖率分母——否则一整代必然全未命中会把 85% 阈值挤下去、掩盖真正的上游异常。
 - `scripts/ub/build-ub-charts.cjs` → 谱面密度数据，再由 `split-ub-charts.cjs` 拆成每首一个静态 JSON；**谱面地址取自 `assets['chart:<LV>']`，不按「目录 + BSC/ADV/EXT.json」硬拼**——上游自 2026-12 起新抓的谱面文件名带内容哈希（`charts/EXT.<hash>.json`），老曲目才是裸 chart 名，且有些曲目上游只有 EXT、`chart:BSC`/`chart:ADV` 键根本不存在；硬拼会白打 273 个 404、覆盖率假性掉到 90.6%。地址经 `src/data/ub-audio-chart.json` 由映射脚本一并产出，缺哪档就不抓哪档（跳过不计失败）；**密度条画之前必须校验键数**（算出的键数要与库里的官方物量相等，否则不画——实测 3807 个档位里有 314 档上游根本没有谱面文件、84 首完全没有密度数据，宁可少一张图也不给自相矛盾的图。定数不作为判据，库里的定数是官方的，ub 那栏标签会滞后）
 

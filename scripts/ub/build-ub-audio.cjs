@@ -183,7 +183,7 @@ async function main() {
   for (const s of ours) {
     const id = String(s.id);
     // 整代跳过的世代（SKIP_GENS）既不参与匹配，也不计入覆盖率分母——否则一整个世代必然全未命中，
-    // 会把覆盖率阈值 85% 挤下去，掩盖真正该报警的上游异常。
+    // 会把覆盖率阈值 98% 挤下去，掩盖真正该报警的上游异常。
     if (SKIP_GENS.has(s.gen)) {
       skipped++;
       continue;
@@ -259,16 +259,24 @@ async function main() {
   const stillMiss = miss.filter((id) => !out[id]);
 
   // 5) 自检：覆盖率不能莫名掉下去（上游改结构/分片丢失时立刻发现，而不是静默变空表）
+  //    【2026-12-11 阈值 85% → 98%】85% 是换格式那天的保守值（当时怕上游抖动），实测已连续
+  //    稳在 99.0%（1249/1262，未命中 13 条全是上游确实没有的国服独占曲与占位曲），
+  //    85% 等于掉了整整一代还有 13 个点的余量、拦不住任何真实异常。98% 留 1 个点给偶发。
+  const COVERAGE_MIN = 0.98;
   const covered = Object.keys(out).length;
   const total = ours.length - skipped;
   const rate = covered / total;
-  if (rate < 0.85) {
-    throw new Error('覆盖率仅 ' + (rate * 100).toFixed(1) + '%，低于 85%，判定为上游异常，未写入');
+  if (rate < COVERAGE_MIN) {
+    throw new Error('覆盖率仅 ' + (rate * 100).toFixed(1) + '%，低于 ' + COVERAGE_MIN * 100 + '%，判定为上游异常，未写入');
   }
 
   /* 【2026-12-08 换格式后的两条硬断言】
      ① 每条音频都必须是上游真实资源（.ogg 时代结束后，残留的旧路径会 404 而覆盖率仍然达标，
-        光看命中数发现不了）；② 每条命中都得有配套目录，否则 charts 那侧会静默少一半曲目。 */
+        光看命中数发现不了）；② 每条命中都得有配套目录，否则 charts 那侧会静默少一半曲目。
+
+     【2026-12-11 记两种 m4a 形态，断言本身不动】主流形态是 songs/_aac64/<sha>.m4a（1247 条），
+     但自建目录那批（音乐魔方）仍是 <曲目目录>/bgm.<hash>.m4a（本次新增的 990000038、995000018 即此）。
+     两种都以 .m4a 结尾，下面这条断言照旧放行；写成「必须 _aac64」会把自建目录整批误杀。 */
   for (const [id, p] of Object.entries(out)) {
     if (!ubPaths.has(p)) throw new Error('命中结果不在上游曲目中：' + id + ' -> ' + p);
   }
