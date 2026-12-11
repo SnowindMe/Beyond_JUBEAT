@@ -3,6 +3,23 @@
   "name": "beyond-jubeat",
   "compatibility_date": "2025-09-24",
   "compatibility_flags": ["nodejs_compat"],
+  // 【2026-12-11 开启 Workers Cache】目标是让 /api/audio/* 在 CF 边缘命中、不再每次都进 Worker。
+  //
+  // 为什么不是 Cache Rule：2026-12-11 实测 + 查文档确认，**Cache Rules 对 Worker 自己生成的
+  // 响应无效**——Workers 上 Worker 跑在 zone 缓存之前，Worker 的缓存属于 Worker 而不是 zone，
+  // 文档原文「No zone configuration for caching applies to Workers Caching」。原先 docs 里
+  // 记的那条 set_cache_settings 规则建成了也不起作用（现仍在 zone 上，留着无害）。
+  //
+  // 打开后 CF 在**调用 Worker 之前**查缓存，响应能不能存只看 Worker 回的头：音频回
+  // public + max-age，可存；SSR 页回 max-age=0, must-revalidate，等于每次都回 Worker，行为不变。
+  //
+  // ⚠ 计费：开了之后**每个请求都按 Workers 请求计**，包括本来免费的静态资源
+  //   （Free 档 10 万/天，实测账号日均总请求 2.0k–9.3k，余量够）。
+  // ⚠ 只有 Worker 回**整份 200** 才会被存：CF 调用 Worker 前已把 Range 剥掉，
+  //   我们自己返的 206 一律不入缓存（故音频路由的 Range 分支只负责切片，不指望它进缓存）。
+  "cache": {
+    "enabled": true,
+  },
   // 【2026-11-19 主人要求关闭 workers.dev 与 preview URL、关闭 Workers 日志】
   // 两条 *.workers.dev 地址改为不通，只留自定义域名（wiki.byd-ub.top / wiki-cn.byd-ub.top）。
   // workers_dev 关的是 <name>.<sub>.workers.dev，preview_urls 关的是每个版本那条

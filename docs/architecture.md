@@ -42,9 +42,12 @@ Worker 入口是仓库自己的 `src/worker.ts`（2026-11-03 起）。它把 `fe
 
 **边缘 TTL 走 `CDN-Cache-Control`**（`public, max-age=2592000`）：CF 专给边缘的指令，优先级高于 `Cache-Control` 且不回给浏览器；浏览器侧仍是 7 天，为的是曲目换音源时最多一周自愈。两个值不要改成一样。
 
-> ⚠ **仍缺一条 Cache Rule，而它需要 `cache-settings` 权限**：光有响应头不够，CF 得先被规则允许缓存这个路径（表达式 `starts_with(http.request.uri.path, "/api/audio/")`，action `set_cache_settings`、`cache: true`）。现有 API token 只有 D1 Edit，控制台里手动加一次即可；或给 token 补 `Cache Settings Write` 后按 Rulesets API 的 `http_request_cache_settings` 阶段建。
-> **2026-12-11 复核补强：CF 边缘连默认缓存都没有。** 上游 m4a 连打三次全程无 `CF-Cache-Status` 头，只有 Worker 自己的 `x-cache`，换数据中心（`…-LAX` → `…-SJC`）即 MISS；R2 的 mp3 对照完全一致，与格式无关。原因是 `wrangler.jsonc` 的 `assets.run_worker_first` 含 `"/api/*"`，请求必然先进 Worker，边缘层不会先截。这条 Rule 建成后的收益是「省掉每次进 Worker 的 CPU 与等待」，不是修故障。
-> **2026-12-08 线上实测：缺 Cache Rule 不影响本条通路**。Cache Rule 管的是「CF 边缘缓存自己要不要缓存这个响应」，而 BGM 反代用的是 Worker 内的 `caches.default`（第 3 条那层），两者不是同一条路。实测冷曲首请 `x-cache: MISS` + `x-cache-backfill: scheduled`，后台回填后同曲立刻转 `HIT`；40 首随机抽样全部 206。所以上面那条 Cache Rule 的意义收窄为「让 CF 边缘也能缓存一层、少打 Worker」，不是「不加就每次都回上游」。
+> **2026-12-11 定论：Cache Rule 在 Workers 上不起作用，改开 Workers Cache。**
+> 当天实测：`/api/audio/*` 连打多次全程**没有 `CF-Cache-Status` 头**，只有 Worker 自己的 `x-cache`；换数据中心（`…-LAX` → `…-SJC`）立刻 MISS；R2 的 mp3 对照完全一致，与格式无关。基准对照 `/assets/diff/*.json` 反而次次 `CF-Cache-Status: HIT`。
+> 先在 zone 上按计划建了规则（`set_cache_settings` + `starts_with(http.request.uri.path, "/api/audio/")` + `cache: true`，ruleset `0a1ef63b…`，enabled），**建完仍全程没有 `CF-Cache-Status`**。查文档确认原因：**Workers 上 Worker 跑在 zone 缓存之前，Cache Rules 不缓存 Worker 自己生成的响应**（「No zone configuration for caching applies to Workers Caching」），Worker 的缓存属于 Worker、与 zone 无关。那条规则留着无害，但别指望它。
+> 真正的开关是 `wrangler.jsonc` 的 `cache.enabled`：CF 在**调用 Worker 之前**查缓存，存不存只看 Worker 回的 `Cache-Control`。音频回的是 `public, max-age=604800`（边缘另看 `CDN-Cache-Control` 的一个月），可存；SSR 页回 `max-age=0, must-revalidate`，等价于照旧每次回 Worker，行为不变。
+> 两条硬约束：① **Worker 自己返的 `206` 一律不入边缘缓存**，必须回整份 `200` 交给 CF 切片——恰好 CF 会在调用 Worker 前把 `Range` 剥掉，所以 Range 分支只负责切片、不指望进缓存；② 开了之后**每个请求都按 Workers 请求计费**（含原本免费的静态资源），Free 档 10 万/天，实测账号日均总请求 2.0k–9.3k，余量够。
+> 收益只是「少进一次 Worker」，不是修故障：2026-12-08 的结论仍成立——BGM 反代的兜底一直是 Worker 内的 `caches.default`（第 3 条那层），冷曲首请 `x-cache: MISS` + `x-cache-backfill: scheduled`，后台回填后同曲立刻 `HIT`，40 首随机抽样全部 206。
 
 > 抽样时注意排除 R2 那批曲：它们的规范扩展名是 `.mp3`，拿 `.m4a` 去打会得到 308（不是故障，是第 41 条说的归一）。
 
