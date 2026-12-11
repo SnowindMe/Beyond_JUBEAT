@@ -24,7 +24,10 @@ type Event = {
   cover: string;
   /** 取景焦点：裁切时保哪一侧，默认右侧曲绘墙 */
   focus?: string;
-  url: string;
+  /** 目标地址；留空 = 不可点的占位卡（只作预告，没有落点） */
+  url?: string;
+  /** 占位卡句首的小图标，只在没有 url 时有意义 */
+  icon?: 'more';
   alt: string;
 };
 
@@ -38,15 +41,18 @@ const EVENTS: Event[] = [
     url: 'https://wj.qq.com/s2/28779222/lblc/',
     alt: '一周年最喜爱歌曲大赏海报：jubeat 音乐魔方字标、2026.11.22 至 12.25、62 首候选曲',
   },
-  // 🔧 临时占位第二条，仅用于验证轮播机制，验证完删掉
+  /* 【2026-12-11 主人：第二条「占位改为『更多活动敬请期待......』，可以在这句话前面加小图 svg」】
+     原先第二条是第一条海报换了个取景、并且也链到同一个问卷，看上去像重复。
+     现在改成**不可点的预告卡**（没有 url 就不渲染成 <a>）：句首一枚小图标 + 那句话，
+     封面单独生成一张，标题行三行真文字。 */
   {
-    name: '【临时】第二条活动占位',
-    meta: '2026.12.01 — 12.31 · 0 首候选曲',
-    state: '测试中',
-    cover: '/assets/images/vote/anniversary.webp',
-    focus: '82% 50%',
-    url: 'https://wj.qq.com/s2/28779222/lblc/',
-    alt: '占位',
+    name: '更多活动敬请期待......',
+    meta: '新的活动排期出来后放在这里',
+    state: '敬请期待',
+    icon: 'more',
+    cover: '/assets/images/vote/more.webp',
+    focus: '76% 50%',
+    alt: '更多活动敬请期待的预告卡',
   },
 ];
 ---
@@ -62,19 +68,44 @@ const EVENTS: Event[] = [
 
   <div class="evt-vp">
     <div class="evt-track" data-n={EVENTS.length}>
-      {EVENTS.map((e, i) => (
-        <a class="evt-slide" href={e.url} target="_blank" rel="noopener noreferrer"
-           aria-label={`${e.name} · 参与投票（新标签页打开）`}
-           aria-hidden={i === 0 ? 'false' : 'true'} data-active={i === 0 ? '1' : '0'}>
+      {EVENTS.map((e, i) => {
+        const shot = (
           <img class="evt-shot" src={e.cover} alt={e.alt} width="1920" height="1080"
                style={`object-position:${e.focus ?? '72% 50%'}`} decoding="async"
                fetchpriority={i === 0 ? 'high' : 'low'} />
-          <span class="evt-go">
-            <span>去投票</span>
-            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 8.8L8.6 3.4M4.4 3.2h4.4v4.4" /></svg>
-          </span>
-        </a>
-      ))}
+        );
+        const pos = { 'aria-hidden': i === 0 ? 'false' : 'true', 'data-active': i === 0 ? '1' : '0' };
+
+        /* 有链接 = 整面可点的幻灯片；没有链接 = 不可点的预告卡（<div>，不进 Tab 序列也没有
+           悬停缩放），文案三行直接渲染成文字——海报里那行字本来就不适用于占位卡。 */
+        return e.url ? (
+          <a class="evt-slide" href={e.url} target="_blank" rel="noopener noreferrer"
+             aria-label={`${e.name} · 参与投票（新标签页打开）`} {...pos}>
+            {shot}
+            <span class="evt-go">
+              <span>去投票</span>
+              <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3.2 8.8L8.6 3.4M4.4 3.2h4.4v4.4" /></svg>
+            </span>
+          </a>
+        ) : (
+          <div class="evt-slide evt-soon" {...pos}>
+            {shot}
+            <div class="evt-soon-body">
+              {e.state && <span class="evt-soon-tag">{e.state}</span>}
+              <p class="evt-soon-name">
+                {e.icon === 'more' && (
+                  <svg class="evt-soon-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2.5 4.5h11M2.5 8h8M2.5 11.5h5" />
+                    <circle cx="13.5" cy="11.5" r="0.9" fill="currentColor" stroke="none" />
+                  </svg>
+                )}
+                <span>{e.name}</span>
+              </p>
+              <p class="evt-soon-meta">{e.meta}</p>
+            </div>
+          </div>
+        );
+      })}
     </div>
 
     <button class="evt-arrow evt-prev" type="button" data-dir="-1" aria-label="上一个活动">
@@ -217,6 +248,88 @@ const EVENTS: Event[] = [
     stroke-linejoin: round;
   }
 
+  /* ── 预告卡（没有链接的第二条）────────────────────────────── */
+  /* 不可点：默认光标、去掉悬停缩放（.evt-slide:hover .evt-shot 对它不生效）。
+     文案这里必须真上屏——占位卡没有海报排印可依靠。 */
+  .evt-soon {
+    cursor: default;
+  }
+  .evt-soon:hover .evt-shot {
+    transform: none;
+  }
+  /* 左侧压一道横向 scrim，保证三行字在 16 套主题与任意封面下都够对比度。
+     复用 ::after 会给底部渐变打架，所以用 ::before 走左侧。 */
+  .evt-soon::before {
+    content: '';
+    position: absolute;
+    /* ::before 会画在 <img> 下面，不抬层就是白做；正文在 z-index 2。 */
+    z-index: 1;
+    inset: 0 40% 0 0;
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--base) 82%, transparent),
+      color-mix(in srgb, var(--base) 30%, transparent) 62%,
+      transparent
+    );
+    pointer-events: none;
+  }
+  .evt-soon-body {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    height: 100%;
+    justify-content: center;
+    /* 左侧要给箭头让位：箭头约 34px 宽贴边 12px，这里留 62px 才不压到图标。 */
+    padding: 0 clamp(26px, 4vw, 62px);
+    max-width: min(60%, 620px);
+  }
+  .evt-soon-tag {
+    padding: 3px 9px;
+    border: 1px solid color-mix(in srgb, var(--acc) 52%, transparent);
+    border-radius: var(--pill);
+    background: color-mix(in srgb, var(--acc) 12%, transparent);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    color: var(--acc);
+    white-space: nowrap;
+  }
+  .evt-soon-name {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin: 0;
+    font-family: var(--font-label);
+    font-size: clamp(17px, 2.1vw, 25px);
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+    color: var(--ink);
+    text-wrap: balance;
+  }
+  .evt-soon-icon {
+    flex: none;
+    width: 1.15em;
+    height: 1.15em;
+    fill: none;
+    stroke: var(--acc);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    /* 「更多」的语感在右侧省略点上，条数从长到短是它的视觉暗示 */
+    opacity: 0.9;
+  }
+  .evt-soon-meta {
+    margin: 0;
+    font-family: var(--font-data);
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    color: var(--ink2);
+  }
+
   /* 箭头：垂直居中贴身；底板 --glass 保证在任何画面上都看得见。 */
   .evt-arrow {
     position: absolute;
@@ -314,6 +427,35 @@ const EVENTS: Event[] = [
     .evt-dots {
       bottom: 8px;
     }
+    /* 窄屏整幅只有 172–220px 高，左侧 40% 的 scrim 会让封面基本看不见；
+       改成整幅淡压一层，字仍压在海报上方。 */
+    .evt-soon::before {
+      inset: 0;
+      /* 底部两档要压住说明行（实测门槛 4.5:1），但别把封面整体闷死 */
+      background: linear-gradient(
+        to top,
+        color-mix(in srgb, var(--base) 88%, transparent) 22%,
+        color-mix(in srgb, var(--base) 62%, transparent) 40%,
+        color-mix(in srgb, var(--base) 30%, transparent) 68%,
+        color-mix(in srgb, var(--base) 12%, transparent)
+      );
+    }
+    /* 底下 30px 是留给圆点指示器的：不留就会被压在说明行上。 */
+    .evt-soon-body {
+      justify-content: flex-end;
+      padding: 0 14px 30px;
+      max-width: 100%;
+      gap: 6px;
+    }
+    .evt-soon-name {
+      font-size: 16px;
+      gap: 7px;
+    }
+    .evt-soon-meta {
+      font-size: 11px;
+      /* 窄屏 scrim 是整幅的，底部虽最重也会被海报亮色顶穿，说明行直接给到 --ink */
+      color: var(--ink);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -326,6 +468,7 @@ const EVENTS: Event[] = [
     .evt-slide:hover .evt-shot {
       transform: none;
     }
+    /* 自动播放仍照常每 5s 换一张（内容是真换了，不算动效）；这里只是把位移变成瞬切。 */
   }
 </style>
 
@@ -337,15 +480,19 @@ const EVENTS: Event[] = [
       const dots = [...sec.querySelectorAll('.evt-dot')];
       const slides = [...sec.querySelectorAll('.evt-slide')];
       const cur = sec.querySelector('[data-cur]');
+      const idx = sec.querySelector('.evt-idx');
       const total = slides.length;
       if (!total) return;
       const vp = sec.querySelector('.evt-vp');
       let i = 0;
-      // 用像素算位移（视口宽 × 序号），比百分比稳：track 的宽随内容变化，
-      // 百分比要除以 N 才对，且 resize 后百分比基准会变。
+      // 位移用实测像素算，不用百分比：track 的宽随内容变，百分比要除以 N，resize 后基准还会变。
       const go = (n) => {
         i = (n + total) % total;
-        track.style.transform = `translateX(${-vp.clientWidth * i}px)`;
+        /* 取「第 i 张左缘」与「轨道左缘」的实数差，别用 vp.clientWidth：它是取整后的 padding 宽，
+           每格比实际短 0.4px，切到第二张时左侧会漏出上一张的边（1440 档实测 1.2px）。 */
+        const tx0 = track.getBoundingClientRect().left;
+        const at = slides[i].getBoundingClientRect().left - tx0;
+        track.style.transform = `translateX(${(-at).toFixed(2)}px)`;
         if (cur) cur.textContent = String(i + 1);
         dots.forEach((d, k) => {
           d.setAttribute('data-on', k === i ? '1' : '0');
@@ -361,15 +508,51 @@ const EVENTS: Event[] = [
         });
       };
       go(0);
+
+      /* ── 自动播放（2026-12-11 主人选「5s-pause」：5 秒一换，悬停 / 聚焦 / 手动操作后
+            暂停 3 倍时长即 15 秒再恢复）────────────────────────────────
+         三个设计点：
+         ① 定时器全部挂在本次闭包里，不共享全局：将来同页出现第二块轮播也互不干扰；
+         ② 恢复用 setTimeout 重新 start() 而不是在一堆分支里各写一遍，start() 幂等；
+         ③ 后台标签页（document.hidden）不空转，回前台按可见状态续上。 */
+      const DELAY = 5000;
+      const HOLD = DELAY * 3;
+      let tick = null;
+      let resume = null;
+
+      /* 计数区是 aria-live="polite"：手动换页要播报，但自动每 5s 一次会把读屏用户刷烦，
+         所以自动跳的那一下临时压成 off，人一交互（hold）就恢复 polite。 */
+      const start = () => {
+        if (tick || document.hidden || total < 2) return;
+        if (idx) idx.setAttribute('aria-live', 'off');
+        tick = setInterval(() => go(i + 1), DELAY);
+      };
+      const stop = () => {
+        clearInterval(tick);
+        tick = null;
+      };
+      /** 交互发生：立刻停，HOLD 之后自动恢复（期间再交互则重新计时）。 */
+      const hold = () => {
+        stop();
+        if (idx) idx.setAttribute('aria-live', 'polite');
+        clearTimeout(resume);
+        resume = setTimeout(start, HOLD);
+      };
+
+      // 鼠标悬停与键盘焦点都算「正在看这一张」
+      sec.addEventListener('mouseenter', hold);
+      sec.addEventListener('mouseleave', hold);
+      sec.addEventListener('focusin', hold);
+
       sec.querySelectorAll('.evt-arrow').forEach((b) => {
-        b.addEventListener('click', () => go(i + Number(b.dataset.dir)));
+        b.addEventListener('click', () => { go(i + Number(b.dataset.dir)); hold(); });
       });
-      dots.forEach((d, k) => d.addEventListener('click', () => go(k)));
+      dots.forEach((d, k) => d.addEventListener('click', () => { go(k); hold(); }));
       // 视口宽度变了要按新宽度重算当前位移，否则会错位。
       addEventListener('resize', () => go(i), { passive: true });
       vp.addEventListener('keydown', (e) => {
-        if (e.key === 'ArrowLeft') { e.preventDefault(); go(i - 1); }
-        if (e.key === 'ArrowRight') { e.preventDefault(); go(i + 1); }
+        if (e.key === 'ArrowLeft') { e.preventDefault(); go(i - 1); hold(); }
+        if (e.key === 'ArrowRight') { e.preventDefault(); go(i + 1); hold(); }
       });
       // 触屏横滑
       let x0 = null;
@@ -379,9 +562,17 @@ const EVENTS: Event[] = [
       vp.addEventListener('touchend', (e) => {
         if (x0 === null) return;
         const dx = e.changedTouches[0].clientX - x0;
-        if (Math.abs(dx) > 42) go(i + (dx < 0 ? 1 : -1));
+        if (Math.abs(dx) > 42) { go(i + (dx < 0 ? 1 : -1)); hold(); }
         x0 = null;
       });
+
+      // 切到后台就停（省得后台标签页白白跑定时器），回前台冷启动。
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { stop(); clearTimeout(resume); }
+        else start();
+      });
+
+      start();
     });
   })();
 </script>
