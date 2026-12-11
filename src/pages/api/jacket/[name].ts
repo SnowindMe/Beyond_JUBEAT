@@ -143,6 +143,9 @@ async function serve(name: string, request: Request, cf?: ExecutionContext): Pro
 export const GET: APIRoute = async ({ params, request, locals }) => {
   const name = String(params.name ?? '');
   if (!refererAllowed(request)) {
+    // ⚠ 2026-12-11 起 CF 边缘缓存（Workers Cache）在 Worker 之前，热门曲绘命中缓存时
+    // 这条判据不生效（外站 Referer 也照样 200 HIT），冷图才照旧 403。与音频接口同一套取舍，
+    // 详见 src/pages/api/audio/[songId].ts 的同一段注释。
     // 403 也带 CORS：跨域脚本读到的若是 CORS 失败，状态码会被抹成 0，
     // 分不清「被防盗链拒了」还是「网络断了」。
     return new Response('hotlink denied', {

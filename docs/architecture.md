@@ -47,6 +47,7 @@ Worker 入口是仓库自己的 `src/worker.ts`（2026-11-03 起）。它把 `fe
 > 先在 zone 上按计划建了规则（`set_cache_settings` + `starts_with(http.request.uri.path, "/api/audio/")` + `cache: true`，ruleset `0a1ef63b…`，enabled），**建完仍全程没有 `CF-Cache-Status`**。查文档确认原因：**Workers 上 Worker 跑在 zone 缓存之前，Cache Rules 不缓存 Worker 自己生成的响应**（「No zone configuration for caching applies to Workers Caching」），Worker 的缓存属于 Worker、与 zone 无关。那条规则留着无害，但别指望它。
 > 真正的开关是 `wrangler.jsonc` 的 `cache.enabled`：CF 在**调用 Worker 之前**查缓存，存不存只看 Worker 回的 `Cache-Control`。音频回的是 `public, max-age=604800`（边缘另看 `CDN-Cache-Control` 的一个月），可存；SSR 页回 `max-age=0, must-revalidate`，等价于照旧每次回 Worker，行为不变。
 > 两条硬约束：① **Worker 自己返的 `206` 一律不入边缘缓存**，必须回整份 `200` 交给 CF 切片——恰好 CF 会在调用 Worker 前把 `Range` 剥掉，所以 Range 分支只负责切片、不指望进缓存；② 开了之后**每个请求都按 Workers 请求计费**（含原本免费的静态资源），Free 档 10 万/天，实测账号日均总请求 2.0k–9.3k，余量够。
+> 副作用（实测）：边缘缓存命中时 Worker 不跑，所以**防盗链判据对热资源失效**——外站 Referer 打已缓存的音频/曲绘照样 `200 HIT`，只有冷资源才 `403` + `cf=BYPASS`。这是有意的取舍：真被热链时拿的是缓存副本，比每个请求都回 Worker 划算；要严格按来源分开得让响应带 `Vary: Referer`，代价是每份不同 Referer 各存一份、命中率塌下来。Worker 内那层 `caches.default` 的「403 不查不写」不受影响。
 > 收益只是「少进一次 Worker」，不是修故障：2026-12-08 的结论仍成立——BGM 反代的兜底一直是 Worker 内的 `caches.default`（第 3 条那层），冷曲首请 `x-cache: MISS` + `x-cache-backfill: scheduled`，后台回填后同曲立刻 `HIT`，40 首随机抽样全部 206。
 
 > 抽样时注意排除 R2 那批曲：它们的规范扩展名是 `.mp3`，拿 `.m4a` 去打会得到 308（不是故障，是第 41 条说的归一）。
